@@ -1,0 +1,71 @@
+# 결과 JSON 형식
+
+`python -m fdf ingest`가 받는 형식. 시각에 시간대가 없으면 JST로 해석한다. 검증 규칙은 `fdf/validate.py`가 기준이다.
+
+```json
+{
+  "route": "tokyo-bangkok",
+  "run_id": "prepare 출력의 run_id",
+  "run_started_at": "2026-11-29T10:00:00+09:00",
+
+  "fares": [
+    {
+      "market": "JP",                     // JP | KR | TH | OTHER  (판매 사이트의 나라)
+      "site": "ZIPAIR 공식(일본어)",
+      "site_type": "airline",             // airline | ota | metasearch | news
+      "source_url": "https://...",        // 필수
+      "source_date": "2026-11-28",        // 출처에 적힌 게시·갱신일(알 때만). 14일 넘으면 거절
+      "observed_at": "2026-11-29T10:20:00+09:00",
+      "confidence": "page",               // page = 페이지에서 직접 확인 / snippet = 검색 결과 요약만
+      "trip": "round",                    // round | one-way
+      "depart_date": "2027-02-10",
+      "return_date": "2027-02-15",        // round 일 때 필수
+      "segments": [                       // 가는 편 (one-way 오는 편이면 BKK→NRT 처럼 역방향)
+        {"carrier": "ZG", "flight_no": "ZG51", "from": "NRT", "to": "BKK",
+         "depart": "2027-02-10T17:00", "arrive": "2027-02-10T22:00"}   // 시각은 알 때만
+      ],
+      "return_segments": [                // round 일 때 필수
+        {"carrier": "ZG", "flight_no": "ZG52", "from": "BKK", "to": "NRT"}
+      ],
+      "price": 52000,                     // 표시 통화 그대로 (전체 일정·1인 기준)
+      "currency": "JPY",                  // JPY | KRW | THB | USD
+      "price_includes": {"checked_bag": false, "taxes": true},
+      "baggage_fee": 9000,                // 전체 일정 수하물 요금(같은 통화). 모르면 null
+      "self_transfer": false,             // 서로 다른 항공권을 직접 이어 타는 조합이면 true
+      "sale_id": "zg-2026-12-sale"        // 특가 운임이면 sales 의 sale_id, 아니면 null
+    }
+  ],
+
+  "sales": [
+    {
+      "sale_id": "zg-2026-12-sale",       // 항공사코드-연월-짧은이름 처럼 고유하게
+      "airline": "ZG",
+      "name": "특가 이름(사실 정보만, 홍보 문구 복사 금지)",
+      "market": "JP",
+      "sale_start": "2026-11-25",         // sale_start, sale_end 중 하나는 필수
+      "sale_end": "2026-12-02",
+      "travel_start": "2027-01-10",
+      "travel_end": "2027-03-31",
+      "covers_route": true,               // 이 노선 포함 여부. 모르면 null
+      "from_price": 12000, "currency": "JPY",   // 편도 최저가 등 공지된 값. 모르면 null
+      "source_url": "https://...",
+      "official": true,                   // 항공사 공식 출처인지
+      "verified_at": "2026-11-29T10:05:00+09:00"
+    }
+  ],
+
+  "sale_rechecks": [
+    {"sale_id": "...", "result": "confirmed", "checked_at": "2026-11-29T10:06:00+09:00"}
+    // result: confirmed(아직 진행 중) | ended(종료 확인) | not_found(출처에서 확인 불가 → 삭제)
+  ],
+
+  "sources": [
+    {"url": "https://...", "airline": "ZG", "market": "JP", "kind": "sale_page", "ok": true}
+    // kind: sale_page | fare_calendar | press.  ok:false 면 실패 횟수 +1
+  ],
+
+  "failures": [
+    {"target": "Thai VietJet 한국어 사이트", "reason": "페이지가 열리지 않음"}
+  ]
+}
+```

@@ -1,0 +1,20 @@
+# 데이터 보존·정리 규칙과 리포트 기준.
+
+[retention]
+fare_current_hours = 72          # 이 시간 안에 확인한 가격만 "현재 후보"로 리포트에 표시
+fare_history_days = 365          # 이보다 오래된 가격 기록은 삭제
+snippet_max_age_days = 14        # 출처 게시일이 이보다 오래된 가격은 받지 않음
+sale_recheck_days = 3            # 진행 중 특가는 이 일수가 지나면 재확인 대상
+sale_unknown_end_ttl_days = 14   # 종료일 미상 특가를 이 기간 재확인 못 하면 삭제
+sale_history_years = 3           # 종료된(검증된) 특가 이력 보존 기간
+source_max_failures = 2          # 특가 페이지 URL이 연속 이 횟수만큼 실패하면 목록에서 제거
+fx_max_age_days = 7              # 환율 API 실패 시 대신 쓸 수 있는 저장 환율의 최대 나이
+
+[report]
+market_diff_min_pct = 3.0        # 일본/한국 사이트 가격차가 이 % 미만이면 "차이 없음"으로 처리
+top_n = 10                       # 현재 후보 표시 개수
+
+[fx]
+# 무료·키 없는 환율 API (Frankfurter v2, 중앙은행 공시 환율 기반)
+api_url = "https://api.frankfurter.dev/v2/rates"
+currencies = ["KRW", "THB", "USD"]

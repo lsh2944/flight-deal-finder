@@ -1,0 +1,266 @@
+"""Claude が書いた結果 JSON の検証と正規化。条件に合わないものは理由付きで拒否する。"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+
+from .config import Route
+
+JST = timezone(timedelta(hours=9))
+CURRENCIES = {"JPY", "KRW", "THB", "USD"}
+MARKETS = {"JP", "KR", "TH", "OTHER"}
+SITE_TYPES = {"airline", "ota", "metasearch", "news"}
+CONFIDENCE = {"page", "snippet"}
+SALE_STATUSES = {"active", "ended", "upcoming"}
+
+
+class ValidationError(Exception):
+    pass
+
+
+def parse_dt(value: str, field: str) -> datetime:
+    try:
+        dt = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{field} 형식 오류: {value!r}")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=JST)  # タイムゾーン無しは JST とみなす
+    return dt
+
+
+def iso_jst(dt: datetime) -> str:
+    """DB 内の文字列比較が成り立つよう、日時は JST・秒精度に統一して保存する。"""
+    return dt.astimezone(JST).isoformat(timespec="seconds")
+
+
+def parse_date(value, field: str, required: bool = True) -> date | None:
+    if value in (None, ""):
+        if required:
+            raise ValidationError(f"{field} 누락")
+        return None
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{field} 형식 오류: {value!r}")
+
+
+def _require(d: dict, keys: list[str], kind: str) -> None:
+    missing = [k for k in keys if d.get(k) in (None, "")]
+    if missing:
+        raise ValidationError(f"{kind} 필수 항목 누락: {', '.join(missing)}")
+
+
+def _check_url(url: str) -> None:
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        raise ValidationError(f"source_url 이 URL 이 아님: {url!r}")
+
+
+def _check_leg(segs, start_set: list[str], end_set: list[str], route: Route, label: str, warnings: list[str]) -> tuple[int, list[str]]:
+    """片道分の区間リストを検証し (経由数, 経由空港) を返す。"""
+    if not isinstance(segs, list) or not segs:
+        raise ValidationError(f"{label} 구간이 비어 있음")
+    for i, s in enumerate(segs):
+        _require(s, ["carrier", "from", "to"], f"{label} 구간{i + 1}")
+    if segs[0]["from"] not in start_set:
+        raise ValidationError(f"{label} 출발 공항 {segs[0]['from']} 이(가) 노선 조건 {start_set} 밖")
+    if segs[-1]["to"] not in end_set:
+        raise ValidationError(f"{label} 도착 공항 {segs[-1]['to']} 이(가) 노선 조건 {end_set} 밖")
+    for a, b in zip(segs, segs[1:]):
+        if a["to"] != b["from"]:
+            # 空港間移動(例: HND着→NRT発)を伴う組み合わせは区間の連続性が崩れる
+            warnings.append(f"{label}: {a['to']} 도착 후 {b['from']} 출발(공항 이동 필요)")
+    stops = len(segs) - 1
+    if stops > route.max_stops:
+        raise ValidationError(f"{label} 경유 {stops}회 > 허용 {route.max_stops}회")
+    via = [s["to"] for s in segs[:-1]]
+    if route.allowed_via:
+        bad = [v for v in via if v not in route.allowed_via]
+        if bad:
+            raise ValidationError(f"{label} 허용되지 않은 경유지 {bad} (허용: {route.allowed_via})")
+    # 乗継時間チェック(時刻があるときのみ)
+    for a, b in zip(segs, segs[1:]):
+        if a.get("arrive") and b.get("depart"):
+            gap = parse_dt(b["depart"], "depart") - parse_dt(a["arrive"], "arrive")
+            minutes = gap.total_seconds() / 60
+            if minutes < 0:
+                raise ValidationError(f"{label} 환승 시각 역전 ({a['to']})")
+            if minutes > route.max_layover_hours * 60:
+                raise ValidationError(f"{label} {a['to']} 환승 대기 {minutes / 60:.1f}시간 > {route.max_layover_hours}시간")
+        elif stops:
+            warnings.append(f"{label}: 환승 시간 미확인")
+    return stops, via
+
+
+def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: int) -> dict:
+    warnings: list[str] = []
+    _require(raw, ["market", "site", "site_type", "source_url", "observed_at", "confidence",
+                   "trip", "depart_date", "segments", "price", "currency"], "운임")
+    if raw["market"] not in MARKETS:
+        raise ValidationError(f"market 값 오류: {raw['market']}")
+    if raw["site_type"] not in SITE_TYPES:
+        raise ValidationError(f"site_type 값 오류: {raw['site_type']}")
+    if raw["confidence"] not in CONFIDENCE:
+        raise ValidationError(f"confidence 값 오류: {raw['confidence']}")
+    if raw["currency"] not in CURRENCIES:
+        raise ValidationError(f"지원하지 않는 통화: {raw['currency']}")
+    _check_url(raw["source_url"])
+    observed = parse_dt(raw["observed_at"], "observed_at")
+    if observed > now + timedelta(hours=1):
+        raise ValidationError("observed_at 이 미래 시각")
+    source_date = parse_date(raw.get("source_date"), "source_date", required=False)
+    if source_date and (now.date() - source_date).days > snippet_max_age_days:
+        raise ValidationError(f"출처 게시일 {source_date} 이(가) {snippet_max_age_days}일보다 오래됨")
+    if raw["confidence"] == "snippet" and not source_date:
+        warnings.append("검색 결과 요약 기준·게시일 미확인")
+
+    try:
+        price = float(raw["price"])
+    except (TypeError, ValueError):
+        raise ValidationError(f"price 형식 오류: {raw['price']!r}")
+    if price <= 0:
+        raise ValidationError("price 가 0 이하")
+
+    trip = raw["trip"]
+    if trip not in ("round", "one-way"):
+        raise ValidationError(f"trip 값 오류: {trip}")
+    if trip != route.trip:
+        # 往復設定でも片道2枚の組み合わせ比較のため片道は受け付ける(逆は不可)
+        if not (route.trip == "round" and trip == "one-way"):
+            raise ValidationError(f"노선은 {route.trip} 인데 운임은 {trip}")
+
+    dep = parse_date(raw["depart_date"], "depart_date")
+    if dep < now.date():
+        raise ValidationError(f"출발일 {dep} 이(가) 이미 지남")
+
+    # 片道は往路(出発地→目的地)と復路(目的地→出発地)の両方を受け付ける
+    direction = "out"
+    if trip == "one-way" and isinstance(raw["segments"], list) and raw["segments"] \
+            and raw["segments"][0].get("from") in route.destination:
+        direction = "back"
+
+    if route.depart_start and route.depart_end:
+        lo = date.fromisoformat(route.depart_start) - timedelta(days=route.flex_days)
+        hi = date.fromisoformat(route.depart_end) + timedelta(days=route.flex_days)
+        if direction == "back":
+            lo = lo + timedelta(days=route.stay_min_nights)
+            hi = hi + timedelta(days=route.stay_max_nights)
+        if not lo <= dep <= hi:
+            raise ValidationError(f"출발일 {dep} 이(가) 설정 범위({lo}~{hi}) 밖")
+
+    ret = None
+    if direction == "out":
+        stops, via = _check_leg(raw["segments"], route.origin, route.destination, route, "가는 편", warnings)
+    else:
+        stops, via = _check_leg(raw["segments"], route.destination, route.origin, route, "오는 편(편도)", warnings)
+    segments = list(raw["segments"])
+    if trip == "round":
+        ret = parse_date(raw.get("return_date"), "return_date")
+        nights = (ret - dep).days
+        if not route.stay_min_nights <= nights <= route.stay_max_nights:
+            raise ValidationError(f"체류 {nights}박이 설정({route.stay_min_nights}~{route.stay_max_nights}박) 밖")
+        rstops, rvia = _check_leg(raw.get("return_segments"), route.destination, route.origin, route, "오는 편", warnings)
+        stops = max(stops, rstops)
+        via = via + rvia
+        segments = segments + list(raw["return_segments"])
+
+    self_transfer = bool(raw.get("self_transfer", False))
+    if self_transfer:
+        if not route.allow_self_transfer:
+            raise ValidationError("직접 환승 조합은 노선 설정에서 허용되지 않음")
+        warnings.append("직접 환승: 지연 시 보상 없음·수하물 재위탁 필요 가능")
+
+    includes = raw.get("price_includes") or {}
+    bag_inc = includes.get("checked_bag")
+    bag_fee = raw.get("baggage_fee")
+    if bag_fee is not None:
+        try:
+            bag_fee = float(bag_fee)
+        except (TypeError, ValueError):
+            raise ValidationError(f"baggage_fee 형식 오류: {bag_fee!r}")
+        if bag_fee < 0:
+            raise ValidationError("baggage_fee 가 음수")
+    if includes.get("taxes") is False:
+        warnings.append("세금·유류할증료 미포함 가격")
+
+    flight_nos = [s.get("flight_no") for s in segments]
+    flight_str = "/".join(f or "?" for f in flight_nos)
+    itinerary_key = None
+    if all(flight_nos):
+        itinerary_key = f"{trip}|{direction}|{dep}|{ret or ''}|{flight_str}"
+
+    return {
+        "direction": direction,
+        "market": raw["market"],
+        "site": raw["site"],
+        "site_type": raw["site_type"],
+        "source_url": raw["source_url"],
+        "source_date": source_date.isoformat() if source_date else None,
+        "observed_at": iso_jst(observed),
+        "confidence": raw["confidence"],
+        "trip": trip,
+        "depart_date": dep.isoformat(),
+        "return_date": ret.isoformat() if ret else None,
+        "itinerary_key": itinerary_key,
+        "carriers": ",".join(sorted({s["carrier"] for s in segments})),
+        "flight_nos": flight_str,
+        "stops": stops,
+        "via": ",".join(via) or None,
+        "self_transfer": int(self_transfer),
+        "segments": segments,
+        "price": price,
+        "currency": raw["currency"],
+        "baggage_included": None if bag_inc is None else int(bool(bag_inc)),
+        "baggage_fee": bag_fee,
+        "sale_id": raw.get("sale_id") or None,
+        "warnings": warnings,
+    }
+
+
+def validate_sale(raw: dict, today: date) -> dict:
+    _require(raw, ["sale_id", "airline", "name", "market", "source_url", "verified_at"], "특가")
+    if raw["market"] not in MARKETS:
+        raise ValidationError(f"market 값 오류: {raw['market']}")
+    _check_url(raw["source_url"])
+    verified = parse_dt(raw["verified_at"], "verified_at")
+    s = parse_date(raw.get("sale_start"), "sale_start", required=False)
+    e = parse_date(raw.get("sale_end"), "sale_end", required=False)
+    if s and e and e < s:
+        raise ValidationError("sale_end 가 sale_start 보다 앞섬")
+    ts = parse_date(raw.get("travel_start"), "travel_start", required=False)
+    te = parse_date(raw.get("travel_end"), "travel_end", required=False)
+    if ts and te and te < ts:
+        raise ValidationError("travel_end 가 travel_start 보다 앞섬")
+    if not s and not e:
+        raise ValidationError("sale_start 와 sale_end 가 모두 없음(기간 미상 특가는 저장하지 않음)")
+    # 状態は日付から決める(申告値より日付を優先し、終了済みを進行中として残さない)
+    if e and e < today:
+        status = "ended"
+    elif s and s > today:
+        status = "upcoming"
+    else:
+        status = "active"
+    price = raw.get("from_price")
+    currency = raw.get("currency")
+    if price is not None:
+        price = float(price)
+        if price <= 0:
+            raise ValidationError("from_price 가 0 이하")
+        if currency not in CURRENCIES:
+            raise ValidationError(f"from_price 통화 오류: {currency}")
+    covers = raw.get("covers_route")
+    return {
+        "sale_id": raw["sale_id"],
+        "airline": raw["airline"],
+        "name": raw["name"],
+        "market": raw["market"],
+        "sale_start": s.isoformat() if s else None,
+        "sale_end": e.isoformat() if e else None,
+        "travel_start": ts.isoformat() if ts else None,
+        "travel_end": te.isoformat() if te else None,
+        "covers_route": None if covers is None else int(bool(covers)),
+        "from_price": price,
+        "currency": currency if price is not None else None,
+        "source_url": raw["source_url"],
+        "official": int(bool(raw.get("official", False))),
+        "status": status,
+        "verified_at": iso_jst(verified),
+    }

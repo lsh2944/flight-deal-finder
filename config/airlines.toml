@@ -1,0 +1,154 @@
+# 노선별로 확인할 항공사 목록.
+# 공식 특가 페이지 URL은 여기에 적지 않는다. 실행 중에 찾고 검증한 URL만 DB(sources 테이블)에 저장한다.
+# routes 값: 이 항공사를 확인할 노선 id 목록. role: direct(직항) / via_kr(한국 경유용)
+# 운항 여부는 시기마다 바뀌므로 실행 때마다 확인하고, 확인 결과가 다르면 리포트에 적는다.
+#
+# browser_access: 앱 내장 브라우저로 공식 사이트에서 날짜 검색을 해도 되는지에 대한 약관 판정
+#   allowed    = 약관에 자동 접속 금지 조항 없음 → 브라우저 날짜 검색 대상 (개인·소량 이용 전제)
+#   unclear    = 저장·복제 금지 등 해석이 갈리는 조항 있음 → 사용하지 않음(사용자 판단 필요)
+#   prohibited = 자동 접속·스크래핑 명시적 금지 → 사용하지 않음
+#   unknown    = 약관 원문 미확인 → 사용하지 않음
+# terms_url / terms_checked: 판정 근거와 확인일. 약관은 바뀔 수 있으므로 오래되면 재확인한다.
+
+[[airline]]
+code = "ZG"
+name = "ZIPAIR"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "direct"
+browser_access = "allowed"
+terms_url = "https://www.zipair.net/ja/terms"
+terms_checked = "2026-11-29"
+
+[[airline]]
+code = "XJ"
+name = "Thai AirAsia X"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "direct"
+note = "DMK(돈므앙) 도착"
+browser_access = "prohibited"
+terms_url = "https://www.airasia.com/aa/about-us/en/gb/terms-of-use.html"
+terms_checked = "2026-11-29"
+
+[[airline]]
+code = "VZ"
+name = "Thai VietJet"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "direct"
+note = "2026-02 나리타 취항(VZ831 NRT 08:55→BKK, 1일 1회)"
+browser_access = "allowed"
+terms_url = "https://www.vietjetair.com/robots.txt"
+terms_checked = "2026-11-29"
+terms_note = "별도 웹사이트 이용약관 페이지 미발견, 항공권 조건에 관련 문구 없음, robots.txt 전체 허용"
+
+[[airline]]
+code = "MM"
+name = "Peach"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+note = "도쿄-방콕 노선 확인 안 됨. 2026-05 나리타-서울 개설 보도 → 한국 경유 구간 후보"
+browser_access = "unknown"
+
+[[airline]]
+code = "TG"
+name = "Thai Airways"
+type = "fsc"
+routes = ["tokyo-bangkok"]
+role = "direct"
+browser_access = "unclear"
+terms_url = "https://www.thaiairways.com/en-th/content/terms-of-use/"
+terms_checked = "2026-11-29"
+terms_note = "사이트 자료의 무단 저장 금지 조항, robots.txt가 /booking/* 차단"
+
+[[airline]]
+code = "NH"
+name = "ANA"
+type = "fsc"
+routes = ["tokyo-bangkok"]
+role = "direct"
+browser_access = "unknown"
+
+[[airline]]
+code = "JL"
+name = "JAL"
+type = "fsc"
+routes = ["tokyo-bangkok"]
+role = "direct"
+browser_access = "allowed"
+terms_url = "https://www.jal.co.jp/jp/ja/footer/policy/"
+terms_checked = "2026-11-29"
+
+# --- 한국 경유용 (도쿄→한국, 한국→방콕 구간) ---
+
+[[airline]]
+code = "KE"
+name = "Korean Air"
+type = "fsc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+browser_access = "allowed"
+terms_url = "https://www.koreanair.com/contents/footer/terms-and-policies/terms-of-use"
+terms_checked = "2026-11-29"
+
+[[airline]]
+code = "OZ"
+name = "Asiana Airlines"
+type = "fsc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+note = "대한항공 통합 진행 상황 확인 필요"
+browser_access = "unclear"
+terms_url = "https://m.flyasiana.com/C/KR/KO/company/terms/terms"
+terms_checked = "2026-11-29"
+terms_note = "이용 중 얻은 정보의 사전 동의 없는 복사·복제 금지"
+
+[[airline]]
+code = "7C"
+name = "Jeju Air"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+browser_access = "unknown"
+
+[[airline]]
+code = "LJ"
+name = "Jin Air"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+browser_access = "unknown"
+
+[[airline]]
+code = "TW"
+name = "T'way Air"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+browser_access = "unknown"
+
+[[airline]]
+code = "BX"
+name = "Air Busan"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+browser_access = "unknown"
+
+[[airline]]
+code = "RS"
+name = "Air Seoul"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+browser_access = "unknown"
+
+[[airline]]
+code = "ZE"
+name = "Eastar Jet"
+type = "lcc"
+routes = ["tokyo-bangkok"]
+role = "via_kr"
+browser_access = "unknown"
