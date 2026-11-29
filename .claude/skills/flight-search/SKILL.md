@@ -35,7 +35,11 @@ description: 실행할 때마다 출발지·도착지·날짜를 사용자에게
    - `search_log/<날짜시각>_<노선키>/`가 만들어지고 `params.json`이 저장된다.
    - 오류(지난 날짜, 형식 오류)면 사용자에게 알리고 조건을 다시 묻는다.
    - 출력의 `conditions`, `sample_depart_dates`, `airlines`, `browser_targets`, `known_sales`(`needs_recheck`), `known_sources`, `log_dir`, `results_file`을 기억한다.
-   - **`airlines_missing: true`(처음 검색하는 노선)**: 웹검색으로 그 노선(직항·허용 경유)을 운항하는 항공사를 찾는다. `config/airlines.toml`에 이미 있는 항공사는 `routes`에 노선키만 추가하고 판정은 그대로 쓴다. 처음 보는 항공사는 `browser_access = "unknown"`으로 추가하고, 약관을 확인할지 사용자에게 묻는다(확인 전에는 브라우저 검색 금지). 추가 후 `prepare`를 다시 실행할 필요는 없고 그 항공사들을 이번 조사 대상으로 쓴다.
+1-1. **운항 항공사 재확인 (매번, 웹검색 1~2회)**: `airlines`는 확정 명단이 아니라 참고 기록이다(사용자 결정). 그 노선의 직항과 허용 경유(`max_stops`·`allowed_via`) 운항 항공사를 웹검색으로 확인해 목록과 비교한다(예: "東京 バンコク 直行便 航空会社", 노선 정보 사이트·공항 취항 안내의 공개 정보).
+   - 목록에 없는 운항 항공사: `config/airlines.toml`에 이미 다른 노선으로 있으면 `routes`에 노선키만 추가(약관 판정 재사용). 처음 보는 항공사는 `browser_access = "unknown"`으로 추가하고 약관을 확인할지 사용자에게 묻는다(확인 전에는 브라우저 검색 금지, 웹검색 특가 조사는 가능).
+   - 운항하지 않게 된 항공사(출처로 확인된 경우만): 그 노선키를 `routes`에서 빼고 요약에 알린다. 불확실하면 빼지 않는다.
+   - `airlines_missing: true`(처음 검색하는 노선)도 같은 방법으로 목록을 만든다. 추가 후 `prepare`를 다시 실행할 필요는 없고 그 항공사들을 이번 조사 대상으로 쓴다.
+   - 노선과 맞지 않는 항공사(예: 유럽 노선의 동남아 저가항공)는 목록에 있어도 조사하지 않는다.
 
 2. **특가 재확인**: `known_sales` 중 `needs_recheck: true`인 항목을 출처 URL에서 다시 확인 → `sale_rechecks`에 `confirmed` / `ended` / `not_found`로 기록.
 

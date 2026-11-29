@@ -1,7 +1,9 @@
 # 노선별로 확인할 항공사 목록.
 # 공식 특가 페이지 URL은 여기에 적지 않는다. 실행 중에 찾고 검증한 URL만 DB(sources 테이블)에 저장한다.
 # routes 값: 이 항공사를 확인할 노선키 목록(도시 코드 "출발-도착", 예 "TYO-BKK"). role: direct(직항) / via_kr(한국 경유용)
-# 새 노선을 검색할 때 이미 있는 항공사는 routes 에 노선키만 추가하고, 약관 판정(browser_access)은 그대로 쓴다.
+# 이 목록은 확정 명단이 아니라 "참고 기록"이다(사용자 결정 2026-11-29). 매 실행마다 그 노선의 운항 항공사를 다시 확인해
+# 새 항공사는 추가(약관 확인 전 browser_access="unknown"), 운항하지 않게 된 항공사는 그 노선키를 routes 에서 뺀다.
+# 약관 판정(browser_access)은 항공사 단위로 모든 노선에 재사용한다.
 # 운항 여부는 시기마다 바뀌므로 실행 때마다 확인하고, 확인 결과가 다르면 리포트에 적는다.
 #
 # browser_access: 앱 내장 브라우저로 공식 사이트에서 날짜 검색을 해도 되는지에 대한 약관 판정
@@ -73,7 +75,10 @@ name = "ANA"
 type = "fsc"
 routes = ["TYO-BKK"]
 role = "direct"
-browser_access = "unknown"
+browser_access = "allowed"
+terms_url = "https://www.ana.co.jp/ja/jp/guide/terms/website/"
+terms_checked = "2026-11-29"
+terms_note = "자동 접속 금지 조항 없음. 영리 목적 이용·서비스 운영 방해 금지, 복제는 개인적 사용 범위로 한정(JAL·ZIPAIR와 같은 기준으로 허용, 사용자 결정)"
 
 [[airline]]
 code = "JL"

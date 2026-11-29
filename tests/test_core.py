@@ -358,7 +358,7 @@ class PrepareTest(LogTestCase):
 
     def test_real_airlines_config_browser_targets(self):
         plan = prepare.build_plan(self.conn, make_cfg(), dict(BASE_PARAMS), NOW, self.tmp)
-        self.assertEqual(sorted(b["code"] for b in plan["browser_targets"]), ["7C", "JL", "KE", "MM", "VZ", "ZE", "ZG"])
+        self.assertEqual(sorted(b["code"] for b in plan["browser_targets"]), ["7C", "JL", "KE", "MM", "NH", "VZ", "ZE", "ZG"])
 
 
 class SaleWatchTest(LogTestCase):
