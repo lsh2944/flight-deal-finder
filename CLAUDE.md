@@ -11,6 +11,7 @@
 ## 구조와 흐름
 
 - `config/routes.toml`: 노선 조건(공항, 날짜, 경유 수 `max_stops`, 허용 경유지 `allowed_via`, 수하물 기준 등). 노선 추가·변경은 여기서만.
+- `README.md`: 공개용 원칙(비영리·무료·약관 준수)과 약관 판정표·재확인 규칙. 판정이 바뀌면 `airlines.toml`과 함께 갱신(두 곳이 어긋나지 않게).
 - `config/airlines.toml`: 노선별 확인 항공사. 특가 페이지 URL은 적지 않고, 실행 중 검증한 URL만 DB `sources`에 쌓는다(기억 기반 URL로 인한 오정보 방지).
 - `config/settings.toml`: 보존·정리 기한, 시장 가격차 임계값, 환율 API.
 - `docs/search-method.md`: 검색 방법·출처 우선순위·신선도 규칙. 스킬이 이 문서를 따른다.
