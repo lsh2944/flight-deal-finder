@@ -86,12 +86,13 @@ def build_plan(conn: sqlite3.Connection, cfg: Config, params: dict, now: datetim
     recheck_cut = iso_jst(now - timedelta(days=ret["sale_recheck_days"]))
     soon = (today + timedelta(days=2)).isoformat()
     active = [dict(r) for r in conn.execute(
-        "SELECT sale_id, airline, name, market, sale_start, sale_end, source_url, verified_at, status FROM sales "
-        "WHERE route_id=? AND status != 'ended' ORDER BY sale_end", (route.key,))]
+        "SELECT sale_id, route_id, airline, name, market, sale_start, sale_end, source_url, verified_at, status FROM sales "
+        "WHERE route_id IN (?, '*') AND status != 'ended' ORDER BY sale_end", (route.key,))]
     for s in active:
         s["needs_recheck"] = s["verified_at"] < recheck_cut or (s["sale_end"] is not None and s["sale_end"] <= soon)
     history = conn.execute(
-        "SELECT airline, COUNT(*) AS n FROM sales WHERE route_id=? AND status='ended' GROUP BY airline", (route.key,)).fetchall()
+        "SELECT airline, COUNT(*) AS n FROM sales WHERE route_id IN (?, '*') AND status='ended' GROUP BY airline",
+        (route.key,)).fetchall()
     sources = [dict(r) for r in conn.execute("SELECT url, airline, market, kind, last_ok_at FROM sources ORDER BY airline")]
     airlines = cfg.airlines_for(route.key)
     if route.max_stops == 0:

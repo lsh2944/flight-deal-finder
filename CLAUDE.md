@@ -21,6 +21,10 @@
   - `ingest <log_dir>`: 같은 폴더의 `results.json` 검증 → 환율 변환 → `fares.json`·`report.md`·`summary.json` 작성. 특가·특가 URL·환율만 DB 반영 + 만료 정리. `summary.json`이 있으면 중복 반영 거부.
   - `report <log_dir>`: 그 폴더의 리포트 재생성.
   - `expire`: 특가 만료 정리만 실행.
+  - `sale-prepare` / `sale-ingest <dir>` / `sale-report <dir>`: 특가 확인 모드(`fdf/salewatch.py`). 등록 항공사 전체 대상, `sale_log/<YYYYMMDD-HHMMSS>/`에 `results.json`·`report.md`·`summary.json`. results에 `fares`가 있으면 거절.
+- 특가 처리(검증·저장·재확인·URL 기록·환율)는 `fdf/sales.py` 하나를 두 모드가 공유한다. `sales.route_id`는 노선키 또는 `*`(항공사 전체 세일). 운임 검색은 자기 노선키와 `*`를 함께 본다.
+- 특가 "가능성" 예상(`salewatch.predictions`): 종료된 특가의 판매 기간을 올해·내년 같은 날짜로 옮겨 오늘~`soon_start_days`와 겹치면 표시. 진행 중·예정 특가가 있는 항공사는 제외(실제 정보 우선). 발표가 아님을 리포트에 명시.
+- 사용 흐름(사용자 결정 2026-11-29): 운임 검색 질문 끝에 "특가 현황도 같이?"를 묻고, 특가만 볼 때는 `/flight-search 특가`.
 - 데이터: `search_log/`(실행별 파라미터·결과·리포트, 저장소에 커밋 — 사용자 결정), `data/fdf.sqlite`(sales, sources, fx_rates만. 구버전이 만든 fares·runs 등 테이블이 남아 있어도 사용 안 함, `.gitignore`). `reports/`는 구버전 산출물(새로 쓰지 않음). 로컬 DB의 `sales.route_id`는 2026-11-29에 `tokyo-bangkok` → `TYO-BKK`로 옮김(노선키 방식 전환).
 - 리포트는 **그 실행의 운임만** 사용한다(과거 실행 혼입 없음). "같은 조건 이전 검색"(노선키·출발일 범위·편도/왕복·체류 박수가 모두 같은 `summary.json`)의 최저 총액과만 비교한다.
 

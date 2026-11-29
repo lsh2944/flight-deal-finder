@@ -13,6 +13,10 @@ fx_max_age_days = 7              # 환율 API 실패 시 대신 쓸 수 있는 �
 market_diff_min_pct = 3.0        # 일본/한국 사이트 가격차가 이 % 미만이면 "차이 없음"으로 처리
 top_n = 5                        # 최저가 목록 표시 개수(왕복 + 편도 2장 조합 통합, 총액 낮은 순)
 
+[sales]
+soon_end_days = 7                # 판매 종료까지 이 일수 이하면 "곧 종료"
+soon_start_days = 30             # 판매 시작(발표·예상)까지 이 일수 이하면 "곧 시작 / 특가 가능성"
+
 [fx]
 # 무료·키 없는 환율 API (Frankfurter v2, 중앙은행 공시 환율 기반)
 api_url = "https://api.frankfurter.dev/v2/rates"

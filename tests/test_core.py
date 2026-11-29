@@ -361,5 +361,60 @@ class PrepareTest(LogTestCase):
         self.assertEqual(sorted(b["code"] for b in plan["browser_targets"]), ["7C", "JL", "KE", "MM", "VZ", "ZE", "ZG"])
 
 
+class SaleWatchTest(LogTestCase):
+    def sale(self, **kw):
+        s = {"sale_id": "x", "airline": "ZG", "name": "세일", "market": "JP", "source_url": "https://e.com/s",
+             "verified_at": "2026-11-29T10:00:00+09:00", "official": True}
+        s.update(kw)
+        return s
+
+    def run_sales(self, payload, now=NOW):
+        from fdf import salewatch
+        plan = salewatch.prepare(self.conn, make_cfg(), now, self.tmp / "sale")
+        log_dir = pathlib.Path(plan["log_dir"])
+        (log_dir / "results.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        summary = salewatch.ingest(self.conn, make_cfg(), log_dir, now, fake_fx)
+        return summary, (log_dir / "report.md").read_text(encoding="utf-8"), log_dir
+
+    def test_report_sections(self):
+        payload = {"sales": [
+            self.sale(sale_id="zg-now", sale_start="2026-11-20", sale_end="2026-12-02"),            # D-3 → 곧 종료
+            self.sale(sale_id="jl-next", airline="JL", name="새해 세일", sale_start="2026-12-09", sale_end="2026-12-20"),
+            self.sale(sale_id="7c-past", airline="7C", name="연말 특가", sale_start="2025-12-10", sale_end="2025-12-20"),
+            self.sale(sale_id="zg-past", name="작년 세일", sale_start="2025-12-15", sale_end="2025-12-26"),  # ZG는 진행 중 → 예상 제외
+            self.sale(sale_id="ke-far", airline="KE", name="봄 특가", sale_start="2026-04-01", sale_end="2026-04-10"),
+        ]}
+        summary, text, _ = self.run_sales(payload)
+        self.assertEqual(summary["sales"], 5)
+        active = text.split("## 진행 중 특가")[1].split("##")[0]
+        self.assertIn("ZIPAIR(ZG) | 세일 | 2026-12-02 (D-3) ⚠️ 곧 종료", active)
+        self.assertIn("전체 (미확인)", active)
+        upcoming = text.split("## 예정 특가")[1].split("##")[0]
+        self.assertIn("2026-12-09 (D-10) 🔔 곧 시작", upcoming)
+        pred = text.split("특가 가능성")[1].split("##")[0]
+        self.assertIn("Jeju Air(7C) | 2026-12-10 전후", pred)
+        self.assertNotIn("ZIPAIR(ZG)", pred)
+        self.assertNotIn("Korean Air(KE)", pred)
+        self.assertIn("발표 아님", text)
+
+    def test_global_sale_visible_in_fare_search_plan(self):
+        self.run_sales({"sales": [self.sale(sale_id="zg-now", sale_start="2026-11-20", sale_end="2026-12-20")]})
+        plan = prepare.build_plan(self.conn, make_cfg(), dict(BASE_PARAMS), NOW, self.tmp)
+        self.assertEqual([s["sale_id"] for s in plan["known_sales"]], ["zg-now"])
+        self.assertEqual(plan["known_sales"][0]["route_id"], "*")
+
+    def test_rejects_fares_and_bad_route_key_and_double_ingest(self):
+        from fdf import salewatch
+        with self.assertRaises(salewatch.SaleWatchError):
+            self.run_sales({"fares": [fare()]})
+        summary, text, log_dir = self.run_sales(
+            {"sales": [self.sale(route_key="bangkok", sale_start="2026-11-20", sale_end="2026-12-20")]},
+            now=NOW + timedelta(seconds=1))
+        self.assertEqual(summary["sales"], 0)
+        self.assertIn("route_key", text)
+        with self.assertRaises(salewatch.SaleWatchError):
+            salewatch.ingest(self.conn, make_cfg(), log_dir, NOW, fake_fx)
+
+
 if __name__ == "__main__":
     unittest.main()

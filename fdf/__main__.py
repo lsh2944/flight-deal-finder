@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import config, db, expire, ingest, prepare, report
+from . import config, db, expire, ingest, prepare, report, salewatch
 from .validate import JST
 
 
@@ -37,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     sr = sub.add_parser("report", help="search_log 폴더의 리포트 다시 만들기")
     sr.add_argument("log_dir")
     sub.add_parser("expire", help="만료된 특가 정리")
+    sub.add_parser("sale-prepare", help="특가 확인 모드: sale_log 폴더를 만들고 확인 계획 출력")
+    ssi = sub.add_parser("sale-ingest", help="특가 확인 모드: sale_log 폴더의 results.json 반영 + 리포트")
+    ssi.add_argument("log_dir")
+    ssr = sub.add_parser("sale-report", help="특가 확인 모드: 리포트 다시 만들기")
+    ssr.add_argument("log_dir")
     args = p.parse_args(argv)
 
     cfg = config.load()
@@ -66,7 +71,21 @@ def main(argv: list[str] | None = None) -> int:
             print(text)
         elif args.cmd == "expire":
             print(json.dumps(expire.run(conn, cfg.settings["retention"], now.date(), now), ensure_ascii=False, indent=2))
-    except (prepare.PrepareError, ingest.IngestError, KeyError, ValueError, FileExistsError) as e:
+        elif args.cmd == "sale-prepare":
+            print(json.dumps(salewatch.prepare(conn, cfg, now), ensure_ascii=False, indent=2))
+        elif args.cmd == "sale-ingest":
+            summary = salewatch.ingest(conn, cfg, Path(args.log_dir), now)
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            print(f"\n[리포트] {Path(args.log_dir) / 'report.md'}")
+        elif args.cmd == "sale-report":
+            log_dir = Path(args.log_dir)
+            results = json.loads((log_dir / "results.json").read_text(encoding="utf-8"))
+            summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
+            text = salewatch.build_report(conn, cfg, log_dir, results.get("failures", []), summary.get("rejected", []), now)
+            (log_dir / "report.md").write_text(text, encoding="utf-8")
+            print(text)
+    except (prepare.PrepareError, ingest.IngestError, salewatch.SaleWatchError, KeyError, ValueError,
+            FileExistsError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 1
     finally:

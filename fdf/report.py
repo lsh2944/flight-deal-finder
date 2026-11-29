@@ -239,7 +239,8 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     L.append("")
 
     # セール
-    sales = conn.execute("SELECT * FROM sales WHERE route_id=? ORDER BY COALESCE(sale_end, '9999')", (route.key,)).fetchall()
+    sales = conn.execute("SELECT * FROM sales WHERE route_id IN (?, '*') ORDER BY COALESCE(sale_end, '9999')",
+                         (route.key,)).fetchall()
     live = [s for s in sales if s["status"] in ("active", "upcoming")]
     L.append("## 진행 중·예정 특가")
     L.append("")

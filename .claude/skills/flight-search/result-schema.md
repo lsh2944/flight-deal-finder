@@ -44,6 +44,7 @@
       "sale_end": "2026-12-02",
       "travel_start": "2027-01-10",
       "travel_end": "2027-03-31",
+      "route_key": "TYO-BKK",             // 선택. 노선 무관 항공사 전체 세일은 "*". 생략 시 운임 검색은 그 실행의 노선키, 특가 확인은 "*"
       "covers_route": true,               // 이 노선 포함 여부. 모르면 null
       "from_price": 12000, "currency": "JPY",   // 편도 최저가 등 공지된 값. 모르면 null
       "source_url": "https://...",
