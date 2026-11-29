@@ -228,7 +228,7 @@ class PrepareReportTest(unittest.TestCase):
 
     def test_real_airlines_config_browser_targets(self):
         plan = prepare.build_plan(db.connect(":memory:"), make_cfg(id="tokyo-bangkok"), "tokyo-bangkok", NOW)
-        self.assertEqual(sorted(b["code"] for b in plan["browser_targets"]), ["JL", "KE", "VZ", "ZG"])
+        self.assertEqual(sorted(b["code"] for b in plan["browser_targets"]), ["7C", "JL", "KE", "MM", "VZ", "ZE", "ZG"])
 
     def test_report_market_diff_and_via(self):
         cfg = make_cfg()

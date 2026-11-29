@@ -50,7 +50,10 @@ type = "lcc"
 routes = ["tokyo-bangkok"]
 role = "via_kr"
 note = "도쿄-방콕 노선 확인 안 됨. 2026-05 나리타-서울 개설 보도 → 한국 경유 구간 후보"
-browser_access = "unknown"
+browser_access = "allowed"
+terms_url = "https://www.flypeach.com/fm/terms_and_conditions"
+terms_checked = "2026-11-29"
+terms_note = "개인적 정보 열람 목적만 허용, 그 외 목적 복제 금지. 자동 접속 금지 조항 없음"
 
 [[airline]]
 code = "TG"
@@ -111,7 +114,10 @@ name = "Jeju Air"
 type = "lcc"
 routes = ["tokyo-bangkok"]
 role = "via_kr"
-browser_access = "unknown"
+browser_access = "allowed"
+terms_url = "https://www.jejuair.net/ko/terms/page/homepageTerms.do"
+terms_checked = "2026-11-29"
+terms_note = "영리 목적 복제·배포만 금지. robots.txt는 마이페이지 등 일부만 차단"
 
 [[airline]]
 code = "LJ"
@@ -120,14 +126,20 @@ type = "lcc"
 routes = ["tokyo-bangkok"]
 role = "via_kr"
 browser_access = "unknown"
+terms_checked = "2026-11-29"
+terms_note = "사이트 접속 시 Cloudflare 봇 차단(403)으로 약관 확인 불가. 차단은 통과하지 않음"
 
 [[airline]]
 code = "TW"
-name = "T'way Air"
+name = "Trinity Airways (구 T'way Air)"
 type = "lcc"
 routes = ["tokyo-bangkok"]
 role = "via_kr"
-browser_access = "unknown"
+note = "twayair.com이 trinityairways.com으로 이동(사명 변경). 편명 코드 유지 여부 미확인"
+browser_access = "prohibited"
+terms_url = "https://www.trinityairways.com/app/board/regulation?viewIndex=5"
+terms_checked = "2026-11-29"
+terms_note = "매크로 프로그램 사용 등 비정상 접속을 이용 제한 대상으로 명시 → 보수적으로 금지 처리"
 
 [[airline]]
 code = "BX"
@@ -136,6 +148,8 @@ type = "lcc"
 routes = ["tokyo-bangkok"]
 role = "via_kr"
 browser_access = "unknown"
+terms_checked = "2026-11-29"
+terms_note = "Cloudflare 봇 차단(403)으로 약관 확인 불가. robots.txt가 /web/*/reserve(예약) 차단"
 
 [[airline]]
 code = "RS"
@@ -144,6 +158,8 @@ type = "lcc"
 routes = ["tokyo-bangkok"]
 role = "via_kr"
 browser_access = "unknown"
+terms_checked = "2026-11-29"
+terms_note = "Cloudflare 봇 차단(403)으로 약관 확인 불가"
 
 [[airline]]
 code = "ZE"
@@ -151,4 +167,7 @@ name = "Eastar Jet"
 type = "lcc"
 routes = ["tokyo-bangkok"]
 role = "via_kr"
-browser_access = "unknown"
+browser_access = "allowed"
+terms_url = "https://www.eastarjet.com/newstar/PGWCF00001"
+terms_checked = "2026-11-29"
+terms_note = "영리 목적 복제·배포와 업무 방해만 금지. robots.txt 전체 허용"
