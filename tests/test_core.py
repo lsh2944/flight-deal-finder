@@ -1,23 +1,31 @@
 """検証・取り込み・期限切れ整理・レポートのテスト(ネットワーク不要)。"""
+import json
+import pathlib
+import shutil
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 
-from fdf import config, db, expire, ingest, prepare, report
-from fdf.config import Config, Route
+from fdf import config, db, expire, ingest, prepare
+from fdf.config import Config, make_route
 from fdf.validate import JST, ValidationError, validate_fare, validate_sale
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=JST)
 
+BASE_PARAMS = dict(key="TYO-BKK", name="도쿄-방콕", origin=["NRT", "HND"], destination=["BKK", "DMK"], trip="round",
+                   depart_start="2027-02-01", depart_end="2027-02-28", stay_min_nights=3, stay_max_nights=7,
+                   flex_days=3, max_stops=1, allowed_via=["ICN", "GMP", "PUS"], allow_self_transfer=True,
+                   baggage_kg=20, markets=["JP", "KR"])
 
-def make_cfg(**route_kw) -> Config:
-    base = config.load()  # settings / airlines は実ファイルを使う
-    kw = dict(id="tb", name="도쿄-방콕", origin=["NRT", "HND"], destination=["BKK", "DMK"], trip="round",
-              depart_start="2027-02-01", depart_end="2027-02-28", stay_min_nights=3, stay_max_nights=7,
-              flex_days=3, max_stops=1, allowed_via=["ICN", "GMP", "PUS"], allow_self_transfer=True,
-              baggage_kg=20, markets=["JP", "KR"])
-    kw.update(route_kw)
-    r = Route(**kw)
-    return Config(routes={r.id: r}, airlines=base.airlines, settings=base.settings)
+
+def make_cfg(airlines=None) -> Config:
+    base = config.load()  # defaults / settings / airlines は実ファイルを使う
+    return Config(defaults=base.defaults, airlines=base.airlines if airlines is None else airlines,
+                  settings=base.settings)
+
+
+def route_of(**kw):
+    return make_route(make_cfg(), {**BASE_PARAMS, **kw})
 
 
 def fake_fx(url, currencies):
@@ -48,9 +56,28 @@ def fare(**kw):
     return f
 
 
+class LogTestCase(unittest.TestCase):
+    """一時 search_log と in-memory DB で prepare → results.json → ingest を回す。"""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.conn = db.connect(":memory:")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_once(self, payload, now=NOW, fetcher=fake_fx, cfg=None, **params):
+        cfg = cfg or make_cfg()
+        plan = prepare.build_plan(self.conn, cfg, {**BASE_PARAMS, **params}, now, self.tmp)
+        log_dir = pathlib.Path(plan["log_dir"])
+        (log_dir / "results.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        summary = ingest.ingest(self.conn, cfg, log_dir, now, fetcher, self.tmp)
+        return summary, (log_dir / "report.md").read_text(encoding="utf-8"), log_dir
+
+
 class ValidateFareTest(unittest.TestCase):
     def setUp(self):
-        self.route = make_cfg().route("tb")
+        self.route = route_of()
 
     def v(self, **kw):
         return validate_fare(fare(**kw), self.route, NOW, 14)
@@ -73,7 +100,7 @@ class ValidateFareTest(unittest.TestCase):
             self.v(segments=[seg("CX", "CX1", "NRT", "HKG"), seg("CX", "CX2", "HKG", "BKK")])
 
     def test_direct_only_rejects_stops(self):
-        route = make_cfg(max_stops=0).route("tb")
+        route = route_of(max_stops=0)
         with self.assertRaisesRegex(ValidationError, "경유 1회 > 허용 0회"):
             validate_fare(fare(segments=[seg("KE", "KE1", "NRT", "ICN"), seg("KE", "KE2", "ICN", "BKK")]), route, NOW, 14)
 
@@ -83,7 +110,7 @@ class ValidateFareTest(unittest.TestCase):
                              seg("KE", "KE2", "ICN", "BKK", dep="2027-02-11T20:00")])
 
     def test_self_transfer_needs_permission(self):
-        route = make_cfg(allow_self_transfer=False).route("tb")
+        route = route_of(allow_self_transfer=False)
         with self.assertRaisesRegex(ValidationError, "직접 환승"):
             validate_fare(fare(self_transfer=True), route, NOW, 14)
 
@@ -125,114 +152,113 @@ class ValidateSaleTest(unittest.TestCase):
             self.sale(sale_start=None, sale_end=None)
 
 
-class IngestTest(unittest.TestCase):
-    def setUp(self):
-        self.cfg = make_cfg()
-        self.conn = db.connect(":memory:")
+class ParamsTest(unittest.TestCase):
+    def test_round_trip_stay_from_dates(self):
+        p = prepare.build_params("TYO-BKK", "도쿄-방콕", ["NRT"], ["BKK"], "2027-02-06", None, "2027-02-09", False, 1)
+        self.assertEqual((p["trip"], p["stay_min_nights"], p["stay_max_nights"]), ("round", 2, 4))
+        self.assertEqual(p["return_date_base"], "2027-02-09")
 
-    def run_ingest(self, payload, fetcher=fake_fx, now=NOW):
-        payload.setdefault("route", "tb")
-        return ingest.ingest(self.conn, self.cfg, payload, "t.json", now, fetcher)
+    def test_one_way_and_overrides(self):
+        o = prepare.parse_overrides(['max_stops=0', 'out_depart_window=["08:00","20:00"]'])
+        p = prepare.build_params("TYO-SEL", "도쿄-서울", ["NRT"], ["ICN"], "2027-03-01", None, None, True, 1, o)
+        self.assertEqual(p["trip"], "one-way")
+        self.assertEqual(p["max_stops"], 0)
+        self.assertEqual(p["out_depart_window"], ["08:00", "20:00"])
+
+    def test_round_needs_return(self):
+        with self.assertRaises(prepare.PrepareError):
+            prepare.build_params("TYO-BKK", "x", ["NRT"], ["BKK"], "2027-02-06", None, None, False, 1)
+
+    def test_bad_key_and_airport_rejected(self):
+        with self.assertRaisesRegex(ValueError, "노선키"):
+            route_of(key="tokyo-bangkok")
+        with self.assertRaisesRegex(ValueError, "공항 코드"):
+            route_of(origin=["nrt"])
+
+    def test_defaults_cannot_hold_asked_fields(self):
+        src = config.ROOT / "config"
+        with tempfile.TemporaryDirectory() as d:
+            for f in ("airlines.toml", "settings.toml"):
+                shutil.copy(src / f, d)
+            pathlib.Path(d, "routes.toml").write_text('[defaults]\ndepart_start = "2027-01-01"\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "묻는 항목"):
+                config.load(pathlib.Path(d))
+
+
+class IngestTest(LogTestCase):
+    def test_writes_log_files_and_no_fares_in_db(self):
+        summary, text, log_dir = self.run_once({"fares": [fare()]})
+        for name in ("params.json", "results.json", "fares.json", "report.md", "summary.json"):
+            self.assertTrue((log_dir / name).exists(), name)
+        self.assertEqual(summary["fares"], 1)
+        self.assertEqual(summary["best_total_jpy"], 58000)
+        tables = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertNotIn("fares", tables)
 
     def test_krw_converted_and_total(self):
-        s = self.run_ingest({"run_id": "r1", "fares": [
+        _, _, log_dir = self.run_once({"fares": [
             fare(market="KR", site="ZIPAIR KR", currency="KRW", price=400000, baggage_fee=60000)]})
-        self.assertEqual(s["fares"], 1)
-        r = self.conn.execute("SELECT price_jpy, total_jpy FROM fares").fetchone()
-        self.assertEqual(r["price_jpy"], 48000)
-        self.assertEqual(r["total_jpy"], 48000 + 7200)
+        f = json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))[0]
+        self.assertEqual((f["price_jpy"], f["total_jpy"]), (48000, 48000 + 7200))
 
     def test_unknown_baggage_no_total(self):
-        self.run_ingest({"run_id": "r1", "fares": [fare(baggage_fee=None)]})
-        r = self.conn.execute("SELECT total_jpy, warnings FROM fares").fetchone()
-        self.assertIsNone(r["total_jpy"])
-        self.assertIn("수하물 요금 미확인", r["warnings"])
+        _, _, log_dir = self.run_once({"fares": [fare(baggage_fee=None)]})
+        f = json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))[0]
+        self.assertIsNone(f["total_jpy"])
+        self.assertIn("수하물 요금 미확인", f["warnings"])
 
-    def test_rejections_recorded_and_run_duplicate_blocked(self):
-        s = self.run_ingest({"run_id": "r1", "fares": [fare(price=0)], "failures": [{"target": "VZ", "reason": "차단"}]})
-        self.assertEqual(len(s["rejected"]), 1)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM failures").fetchone()[0], 1)
+    def test_rejections_and_failures_in_report_and_double_ingest_blocked(self):
+        summary, text, log_dir = self.run_once({"fares": [fare(price=0)], "failures": [{"target": "VZ", "reason": "차단"}]})
+        self.assertEqual(len(summary["rejected"]), 1)
+        self.assertIn("조사 실패: VZ — 차단", text)
+        self.assertIn("저장 거절(fare)", text)
         with self.assertRaises(ingest.IngestError):
-            self.run_ingest({"run_id": "r1"})
+            ingest.ingest(self.conn, make_cfg(), log_dir, NOW, fake_fx, self.tmp)
 
-    def test_same_day_duplicate_skipped(self):
-        self.run_ingest({"run_id": "r1", "fares": [fare()]})
-        s = self.run_ingest({"run_id": "r2", "fares": [fare(observed_at="2026-11-29T11:30:00+09:00")]})
-        self.assertEqual(s["duplicates"], 1)
+    def test_same_run_duplicate_skipped(self):
+        summary, _, _ = self.run_once({"fares": [fare(), fare(observed_at="2026-11-29T11:30:00+09:00")]})
+        self.assertEqual((summary["fares"], summary["duplicates"]), (1, 1))
 
     def test_fx_failure_falls_back_then_flags(self):
-        self.run_ingest({"run_id": "r1"})  # レートを保存
-        self.run_ingest({"run_id": "r2", "fares": [fare(currency="KRW", price=400000, baggage_fee=0)]}, failing_fx)
-        r = self.conn.execute("SELECT price_jpy FROM fares").fetchone()
-        self.assertEqual(r["price_jpy"], 48000)
-        conn2 = db.connect(":memory:")
-        s = ingest.ingest(conn2, self.cfg, {"route": "tb", "run_id": "x",
-                                            "fares": [fare(currency="KRW", price=400000)]}, "t", NOW, failing_fx)
-        r2 = conn2.execute("SELECT price_jpy, total_jpy, warnings FROM fares").fetchone()
-        self.assertIsNone(r2["price_jpy"])
-        self.assertIn("환율 없음", r2["warnings"])
-        self.assertTrue(any("환율 API 실패" in n for n in s["fx_notes"]))
+        self.run_once({})  # レートを DB に保存
+        _, _, log_dir = self.run_once({"fares": [fare(currency="KRW", price=400000, baggage_fee=0)]},
+                                      now=NOW + timedelta(seconds=1), fetcher=failing_fx)
+        self.assertEqual(json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))[0]["price_jpy"], 48000)
+        self.conn = db.connect(":memory:")
+        summary, _, log_dir = self.run_once({"fares": [fare(currency="KRW", price=400000)]},
+                                            now=NOW + timedelta(seconds=2), fetcher=failing_fx)
+        f = json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))[0]
+        self.assertIsNone(f["price_jpy"])
+        self.assertIn("환율 없음", f["warnings"])
+        self.assertTrue(any("환율 API 실패" in n for n in summary["fx_notes"]))
 
     def test_recheck_not_found_deletes_sale(self):
         sale = {"sale_id": "zg-1", "airline": "ZG", "name": "s", "market": "JP", "sale_start": "2026-11-25",
                 "source_url": "https://example.com/s", "verified_at": "2026-11-29T10:00:00+09:00"}
-        self.run_ingest({"run_id": "r1", "sales": [sale], "fares": [fare(sale_id="zg-1")]})
-        self.run_ingest({"run_id": "r2", "sale_rechecks": [
-            {"sale_id": "zg-1", "result": "not_found", "checked_at": "2026-11-29T11:00:00+09:00"}]})
+        self.run_once({"sales": [sale]})
+        self.run_once({"sale_rechecks": [{"sale_id": "zg-1", "result": "not_found",
+                                          "checked_at": "2026-11-29T11:00:00+09:00"}]}, now=NOW + timedelta(seconds=1))
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM sales").fetchone()[0], 0)
-        self.assertIsNone(self.conn.execute("SELECT sale_id FROM fares").fetchone()["sale_id"])
 
 
-class ExpireTest(unittest.TestCase):
-    def test_rules(self):
-        cfg = make_cfg()
-        conn = db.connect(":memory:")
-        sales = [
-            {"sale_id": "ending", "airline": "ZG", "name": "a", "market": "JP", "sale_start": "2026-11-20",
-             "sale_end": "2026-12-01", "source_url": "https://e.com/1", "verified_at": "2026-11-29T10:00:00+09:00"},
-            {"sale_id": "unknown-end", "airline": "XJ", "name": "b", "market": "JP", "sale_start": "2026-11-01",
-             "source_url": "https://e.com/2", "verified_at": "2026-11-29T10:00:00+09:00"},
-        ]
-        ingest.ingest(conn, cfg, {"route": "tb", "run_id": "r1", "sales": sales,
-                                  "sources": [{"url": "https://e.com/p", "airline": "ZG", "ok": True}]}, "t", NOW, fake_fx)
-        later = NOW + timedelta(days=20)
-        for _ in range(2):
-            conn.execute("UPDATE sources SET fail_count = fail_count + 1")
-        c = expire.run(conn, cfg.settings["retention"], later.date(), later)
-        self.assertEqual(c["sales_ended"], 1)
-        self.assertEqual(c["sales_deleted_unverified"], 1)
-        self.assertEqual(c["sources_deleted"], 1)
-        rows = {r["sale_id"]: r["status"] for r in conn.execute("SELECT sale_id, status FROM sales")}
-        self.assertEqual(rows, {"ending": "ended"})
+class ReportTest(LogTestCase):
+    def test_only_this_run_is_shown(self):
+        # 1回目: 別日程で安い運賃 → 2回目の日程変更後のレポートに混ざらない
+        self.run_once({"fares": [fare(price=10000)]})
+        _, text, _ = self.run_once({"fares": [fare(depart_date="2027-02-20", return_date="2027-02-24")]},
+                                   now=NOW + timedelta(seconds=1), depart_start="2027-02-20", depart_end="2027-02-20",
+                                   stay_min_nights=3, stay_max_nights=5)
+        top = text.split("## 최저가 TOP")[1].split("##")[0]
+        self.assertIn("¥58,000", top)
+        self.assertNotIn("¥18,000", top)
+        self.assertIn("같은 조건의 이전 검색 없음", top)
 
+    def test_previous_best_same_conditions(self):
+        self.run_once({"fares": [fare(price=60000)]})
+        _, text, _ = self.run_once({"fares": [fare(price=50000)]}, now=NOW + timedelta(seconds=1))
+        self.assertIn("**이전 검색보다 저렴** ¥58,000 (이전 최저 ¥68,000", text)
 
-class PrepareReportTest(unittest.TestCase):
-    def test_prepare_requires_dates(self):
-        cfg = make_cfg(depart_start="", depart_end="")
-        with self.assertRaises(prepare.PrepareError):
-            prepare.build_plan(db.connect(":memory:"), cfg, "tb", NOW)
-
-    def test_prepare_excludes_via_airlines_when_direct_only(self):
-        base = make_cfg(max_stops=0)
-        r = base.routes["tb"]
-        airlines = [{"code": "ZG", "name": "ZIPAIR", "routes": ["tb"], "role": "direct", "browser_access": "allowed",
-                     "terms_checked": "2026-11-29"},
-                    {"code": "XJ", "name": "XJ", "routes": ["tb"], "role": "direct", "browser_access": "prohibited"},
-                    {"code": "7C", "name": "Jeju", "routes": ["tb"], "role": "via_kr", "browser_access": "allowed"}]
-        cfg = Config(routes={"tb": r}, airlines=airlines, settings=base.settings)
-        plan = prepare.build_plan(db.connect(":memory:"), cfg, "tb", NOW)
-        self.assertEqual([a["code"] for a in plan["airlines"]], ["ZG", "XJ"])
-        # 禁止の航空会社と、直行のみ設定時の経由用航空会社はブラウザ対象外
-        self.assertEqual([(b["code"], b["terms_recheck"]) for b in plan["browser_targets"]], [("ZG", False)])
-        self.assertTrue(plan["sample_depart_dates"])
-
-    def test_real_airlines_config_browser_targets(self):
-        plan = prepare.build_plan(db.connect(":memory:"), make_cfg(id="tokyo-bangkok"), "tokyo-bangkok", NOW)
-        self.assertEqual(sorted(b["code"] for b in plan["browser_targets"]), ["7C", "JL", "KE", "MM", "VZ", "ZE", "ZG"])
-
-    def test_report_market_diff_and_via(self):
-        cfg = make_cfg()
-        conn = db.connect(":memory:")
+    def test_market_diff_and_via(self):
         fares = [
             fare(),  # JP 50000 + 8000
             fare(market="KR", site="ZIPAIR KR", currency="KRW", price=375000, baggage_fee=66667),  # 45000 + 8000
@@ -240,25 +266,99 @@ class PrepareReportTest(unittest.TestCase):
                  return_segments=[seg("7C", "7C3", "BKK", "ICN"), seg("7C", "7C4", "ICN", "NRT")],
                  price=30000, baggage_fee=None, price_includes={"checked_bag": True}),
         ]
-        ingest.ingest(conn, cfg, {"route": "tb", "run_id": "r1", "fares": fares}, "t", NOW, fake_fx)
-        text = report.build(conn, cfg, "tb", NOW)
+        _, text, _ = self.run_once({"fares": fares})
         self.assertIn("한국 사이트 ¥45,000", text)
         self.assertIn("경유 최저: ¥30,000", text)
         self.assertIn("직항 최저: ¥53,000", text)
 
-    def test_report_one_way_not_ranked_with_round(self):
-        cfg = make_cfg()
-        conn = db.connect(":memory:")
+    def test_one_way_combos_ranked_with_round(self):
         fares = [
             fare(),  # 往復 58000
             fare(trip="one-way", return_date=None, return_segments=None, price=20000, baggage_fee=3000),
             fare(trip="one-way", depart_date="2027-02-14", return_date=None,
                  segments=[seg("ZG", "ZG52", "BKK", "NRT")], return_segments=None, price=25000, baggage_fee=3000),
         ]
-        ingest.ingest(conn, cfg, {"route": "tb", "run_id": "r1", "fares": fares}, "t", NOW, fake_fx)
-        text = report.build(conn, cfg, "tb", NOW)
-        self.assertIn("이번 최저 총액 ¥58,000", text)  # 片道単体(¥23,000)が往復の最安にならない
-        self.assertIn("= **¥51,000**", text)
+        _, text, _ = self.run_once({"fares": fares})
+        self.assertIn("| 1 | ¥51,000 | 편도+편도 |", text)
+        self.assertIn("| 2 | ¥58,000 | 왕복 |", text)
+        self.assertNotIn("| ¥23,000 | 편도", text)
+        self.assertIn("[ZIPAIR](https://example.com/a) + [ZIPAIR](https://example.com/a)", text)
+
+
+class TimeFilterTest(LogTestCase):
+    def test_window_helpers(self):
+        from fdf import timefilter as tf
+        self.assertFalse(tf.is_active(["00:00", "23:59"]))
+        self.assertTrue(tf.in_window(23 * 60, ["22:00", "06:00"]))   # 日付をまたぐ帯
+        self.assertFalse(tf.in_window(12 * 60, ["22:00", "06:00"]))
+        with self.assertRaises(ValueError):
+            tf.parse_window(["8:00", "24:00"], "x")
+
+    def test_report_filters_by_time_and_separates_unknown(self):
+        fares = [
+            fare(segments=[seg("ZG", "ZG51", "NRT", "BKK", dep="2027-02-10T10:00", arr="2027-02-10T15:00")],
+                 price=60000),   # 条件内
+            fare(site="JAL", segments=[seg("JL", "JL707", "NRT", "BKK", dep="2027-02-10T18:15", arr="2027-02-10T23:35")],
+                 return_segments=[seg("JL", "JL708", "BKK", "NRT")], price=40000),  # 条件外(最安でも除外)
+            fare(site="NoTime", segments=[seg("TG", "TG1", "NRT", "BKK")],
+                 return_segments=[seg("TG", "TG2", "BKK", "NRT")], price=45000),  # 時刻不明
+        ]
+        _, text, _ = self.run_once({"fares": fares}, out_depart_window=["08:00", "12:00"])
+        top = text.split("## 최저가 TOP")[1].split("##")[0]
+        self.assertIn("조건 밖 1건 제외", top)
+        self.assertIn("| 1 | ¥68,000 | 왕복 | ZG ZG51/ZG52", top)
+        self.assertNotIn("JL707", text.split("## 수하물")[0])
+        unknown = text.split("## 시각 미확인")[1].split("##")[0]
+        self.assertIn("TG TG1/TG2", unknown)
+        self.assertIn("가는 편 출발 시각 미확인", unknown)
+
+    def test_bad_window_rejected(self):
+        with self.assertRaisesRegex(ValueError, "HH:MM"):
+            route_of(out_depart_window=["25:00", "23:00"])
+
+
+class ExpireTest(LogTestCase):
+    def test_rules(self):
+        sales = [
+            {"sale_id": "ending", "airline": "ZG", "name": "a", "market": "JP", "sale_start": "2026-11-20",
+             "sale_end": "2026-12-01", "source_url": "https://e.com/1", "verified_at": "2026-11-29T10:00:00+09:00"},
+            {"sale_id": "unknown-end", "airline": "XJ", "name": "b", "market": "JP", "sale_start": "2026-11-01",
+             "source_url": "https://e.com/2", "verified_at": "2026-11-29T10:00:00+09:00"},
+        ]
+        self.run_once({"sales": sales, "sources": [{"url": "https://e.com/p", "airline": "ZG", "ok": True}]})
+        later = NOW + timedelta(days=20)
+        for _ in range(2):
+            self.conn.execute("UPDATE sources SET fail_count = fail_count + 1")
+        c = expire.run(self.conn, make_cfg().settings["retention"], later.date(), later)
+        self.assertEqual((c["sales_ended"], c["sales_deleted_unverified"], c["sources_deleted"]), (1, 1, 1))
+        rows = {r["sale_id"]: r["status"] for r in self.conn.execute("SELECT sale_id, status FROM sales")}
+        self.assertEqual(rows, {"ending": "ended"})
+
+
+class PrepareTest(LogTestCase):
+    def test_past_dates_rejected(self):
+        with self.assertRaises(prepare.PrepareError):
+            prepare.build_plan(self.conn, make_cfg(), {**BASE_PARAMS, "depart_start": "2026-01-01",
+                                                       "depart_end": "2026-01-02"}, NOW, self.tmp)
+
+    def test_airlines_by_key_and_browser_targets(self):
+        airlines = [{"code": "ZG", "name": "ZIPAIR", "routes": ["TYO-BKK"], "role": "direct", "browser_access": "allowed",
+                     "terms_checked": "2026-11-29"},
+                    {"code": "XJ", "name": "XJ", "routes": ["TYO-BKK"], "role": "direct", "browser_access": "prohibited"},
+                    {"code": "7C", "name": "Jeju", "routes": ["TYO-BKK"], "role": "via_kr", "browser_access": "allowed"}]
+        plan = prepare.build_plan(self.conn, make_cfg(airlines), {**BASE_PARAMS, "max_stops": 0}, NOW, self.tmp)
+        self.assertEqual([a["code"] for a in plan["airlines"]], ["ZG", "XJ"])
+        self.assertEqual([(b["code"], b["terms_recheck"]) for b in plan["browser_targets"]], [("ZG", False)])
+        self.assertFalse(plan["airlines_missing"])
+
+    def test_new_route_has_no_airlines(self):
+        plan = prepare.build_plan(self.conn, make_cfg(), {**BASE_PARAMS, "key": "TYO-SEL", "destination": ["ICN"]},
+                                  NOW, self.tmp)
+        self.assertTrue(plan["airlines_missing"])
+
+    def test_real_airlines_config_browser_targets(self):
+        plan = prepare.build_plan(self.conn, make_cfg(), dict(BASE_PARAMS), NOW, self.tmp)
+        self.assertEqual(sorted(b["code"] for b in plan["browser_targets"]), ["7C", "JL", "KE", "MM", "VZ", "ZE", "ZG"])
 
 
 if __name__ == "__main__":

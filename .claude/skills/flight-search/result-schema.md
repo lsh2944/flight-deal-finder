@@ -1,11 +1,9 @@
 # 결과 JSON 형식
 
-`python -m fdf ingest`가 받는 형식. 시각에 시간대가 없으면 JST로 해석한다. 검증 규칙은 `fdf/validate.py`가 기준이다.
+`prepare`가 만든 `<log_dir>/results.json`에 쓰고 `python -m fdf ingest <log_dir>`로 반영한다. 검색 조건(공항·날짜·경유 등)은 같은 폴더의 `params.json`이 기준이며 여기에는 쓰지 않는다. 시각에 시간대가 없으면 JST로 해석한다. 검증 규칙은 `fdf/validate.py`가 기준이다.
 
 ```json
 {
-  "route": "tokyo-bangkok",
-  "run_id": "prepare 출력의 run_id",
   "run_started_at": "2026-11-29T10:00:00+09:00",
 
   "fares": [

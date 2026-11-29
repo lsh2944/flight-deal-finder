@@ -1,21 +1,11 @@
-# 검색할 노선 설정. 노선을 추가하려면 [[route]] 블록을 하나 더 쓴다.
-# 실행: /flight-search <id>  (예: /flight-search tokyo-bangkok)
+# 검색 기본 조건.
+# 출발지·도착지·날짜는 /flight-search 를 실행할 때마다 물어서 정한다(여기에 적지 않는다).
+# 아래 값은 매번 묻지 않는 나머지 조건의 기본값이며, 실행 때 말하면 그 실행에서만 바꿔 쓴다.
 
-[[route]]
-id = "tokyo-bangkok"
-name = "도쿄-방콕"
-origin = ["NRT", "HND"]          # 출발 공항 후보
-destination = ["BKK", "DMK"]     # 도착 공항 후보 (수완나품, 돈므앙)
-preferred_origin = []            # 선호 공항 (리포트에 표시만 함, 비우면 선호 없음)
-preferred_destination = []
-
-trip = "round"                   # "round"(왕복) 또는 "one-way"(편도)
-# 출발일 범위 (YYYY-MM-DD). 비어 있으면 prepare 단계에서 입력을 요청한다.
-depart_start = "2027-02-06"      # 기준 일정: 2/6 출발, 2/9 귀국(3박)
-depart_end = "2027-02-06"
-stay_min_nights = 2              # 왕복일 때 체류 박수 범위 (기준 3박, 출발·귀국 ±1일 고려)
-stay_max_nights = 4
+[defaults]
+trip = "round"                   # "round"(왕복) 또는 "one-way"(편도). 실행 때 편도라고 하면 바뀜
 flex_days = 1                    # 검색 시 기준일 앞뒤로 함께 볼 일수
+# 체류 박수 범위는 실행 때 받은 출발일·귀국일에서 계산한다(기준 박수 ± flex_days).
 
 # 경유 설정
 max_stops = 1                    # 0 = 직항만. 유럽 등은 1~2로 바꾼다.
@@ -23,6 +13,14 @@ allowed_via = ["ICN", "GMP", "PUS"]  # 허용 경유 공항. 비우면([]) 어�
 allow_self_transfer = true       # 서로 다른 항공권을 직접 이어 타는 조합 허용 여부
 min_connection_min = 180         # 직접 환승 시 최소 환승 시간(분)
 max_layover_hours = 24           # 환승 대기가 이보다 길면 제외
+
+# 출발·도착 시간대 조건 ["HH:MM", "HH:MM"] (현지 시각). 기본 ["00:00", "23:59"] = 모든 시간.
+# 시작이 끝보다 늦으면 자정을 넘는 시간대로 본다(예: ["22:00", "06:00"]).
+# 가격은 시간과 관계없이 모두 기록하고, 리포트를 만들 때만 이 조건으로 거른다.
+out_depart_window = ["00:00", "23:59"]   # 가는 편 출발
+out_arrive_window = ["00:00", "23:59"]   # 가는 편 도착
+back_depart_window = ["00:00", "23:59"]  # 오는 편 출발
+back_arrive_window = ["00:00", "23:59"]  # 오는 편 도착
 
 baggage_kg = 20                  # 0이면 기내 수하물만 기준으로 비교
 target_price_jpy = 0             # 수하물 포함 총액 목표가(엔). 0이면 사용 안 함.

@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
 
 from . import config, db, expire, ingest, prepare, report
-from .config import ROOT
 from .validate import JST
+
+
+def _codes(s: str) -> list[str]:
+    return [c.strip().upper() for c in s.split(",") if c.strip()]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -20,13 +22,21 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="fdf")
     p.add_argument("--db", default=None, help="DB 경로 (기본: data/fdf.sqlite)")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sp = sub.add_parser("prepare", help="검색 계획 출력")
-    sp.add_argument("--route", required=True)
-    si = sub.add_parser("ingest", help="결과 JSON 반영")
-    si.add_argument("file")
-    sr = sub.add_parser("report", help="리포트 생성")
-    sr.add_argument("--route", required=True)
-    sub.add_parser("expire", help="만료 데이터 정리")
+    sp = sub.add_parser("prepare", help="검색 조건으로 search_log 폴더를 만들고 검색 계획 출력")
+    sp.add_argument("--key", required=True, help="도시 코드 노선키 (예: TYO-BKK)")
+    sp.add_argument("--name", required=True, help="표시 이름 (예: 도쿄-방콕)")
+    sp.add_argument("--origin", required=True, help="출발 공항 코드, 쉼표 구분 (예: NRT,HND)")
+    sp.add_argument("--destination", required=True, help="도착 공항 코드, 쉼표 구분 (예: BKK,DMK)")
+    sp.add_argument("--depart", required=True, help="출발일 YYYY-MM-DD (범위면 시작일)")
+    sp.add_argument("--depart-end", help="출발일 범위의 끝 (생략하면 --depart 와 같음)")
+    sp.add_argument("--return", dest="return_date", help="귀국일 YYYY-MM-DD (왕복)")
+    sp.add_argument("--one-way", action="store_true", help="편도")
+    sp.add_argument("--set", action="append", default=[], help="이번 실행만 바꿀 기본 조건 key=value (TOML 표기)")
+    si = sub.add_parser("ingest", help="search_log 폴더의 results.json 반영 + 리포트 생성")
+    si.add_argument("log_dir")
+    sr = sub.add_parser("report", help="search_log 폴더의 리포트 다시 만들기")
+    sr.add_argument("log_dir")
+    sub.add_parser("expire", help="만료된 특가 정리")
     args = p.parse_args(argv)
 
     cfg = config.load()
@@ -34,27 +44,29 @@ def main(argv: list[str] | None = None) -> int:
     now = datetime.now(JST)
     try:
         if args.cmd == "prepare":
-            plan = prepare.build_plan(conn, cfg, args.route, now)
+            overrides = prepare.parse_overrides(args.set)
+            params = prepare.build_params(
+                args.key.upper(), args.name, _codes(args.origin), _codes(args.destination), args.depart,
+                args.depart_end, args.return_date, args.one_way, cfg.defaults.get("flex_days", 1), overrides)
+            plan = prepare.build_plan(conn, cfg, params, now)
             print(json.dumps(plan, ensure_ascii=False, indent=2))
         elif args.cmd == "ingest":
-            path = Path(args.file)
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            summary = ingest.ingest(conn, cfg, payload, path.name, now)
-            done = ROOT / "data" / "inbox" / "processed"
-            done.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(path), str(done / path.name))
+            summary = ingest.ingest(conn, cfg, Path(args.log_dir), now)
             print(json.dumps(summary, ensure_ascii=False, indent=2))
+            print(f"\n[리포트] {Path(args.log_dir) / 'report.md'}")
         elif args.cmd == "report":
-            text = report.build(conn, cfg, args.route, now)
-            out = ROOT / "reports" / f"{args.route}-{now.date().isoformat()}.md"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(text, encoding="utf-8")
+            log_dir = Path(args.log_dir)
+            route = ingest.load_route(cfg, log_dir)
+            fares = json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))
+            results = json.loads((log_dir / "results.json").read_text(encoding="utf-8"))
+            summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
+            text, _ = report.build_from_log(conn, cfg, route, log_dir, fares, results.get("failures", []),
+                                            summary.get("rejected", []), now)
+            (log_dir / "report.md").write_text(text, encoding="utf-8")
             print(text)
-            print(f"\n[저장됨] {out}")
         elif args.cmd == "expire":
-            counts = expire.run(conn, cfg.settings["retention"], now.date(), now)
-            print(json.dumps(counts, ensure_ascii=False, indent=2))
-    except (prepare.PrepareError, ingest.IngestError, KeyError, ValueError) as e:
+            print(json.dumps(expire.run(conn, cfg.settings["retention"], now.date(), now), ensure_ascii=False, indent=2))
+    except (prepare.PrepareError, ingest.IngestError, KeyError, ValueError, FileExistsError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 1
     finally:

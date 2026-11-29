@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
-from datetime import datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
 
+from . import timefilter as tf
 from .config import Config
-from .validate import iso_jst
 
 MARKET_LABEL = {"JP": "일본 사이트", "KR": "한국 사이트", "TH": "태국 사이트", "OTHER": "기타"}
 
@@ -32,91 +34,168 @@ def _fare_line(r: sqlite3.Row) -> str:
 FARE_HEADER = ("| 총액(수하물 포함) | 운임 | 항공편 | 경로 | 날짜 | 출처 | 근거 | 주의 |\n"
                "|---|---|---|---|---|---|---|---|")
 
+CAND_HEADER = ("| 순위 | 총액(수하물 포함) | 구성 | 항공편 | 경로 | 일정(현지 시각) | 링크 | 주의 |\n"
+               "|---|---|---|---|---|---|---|---|")
 
-def build(conn: sqlite3.Connection, cfg: Config, route_id: str, now: datetime) -> str:
-    route = cfg.route(route_id)
-    ret, rep = cfg.settings["retention"], cfg.settings["report"]
+
+@dataclass
+class Candidate:
+    """実際に購入できる単位の旅程(往復1枚、または往路片道+復路片道)。"""
+    total: float
+    parts: list
+    kind: str
+    status: str
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def direct(self) -> bool:
+        return all(p["stops"] == 0 for p in self.parts)
+
+
+def build_candidates(priced: list, route) -> list[Candidate]:
+    status = {r["id"]: tf.fare_status(r, route) for r in priced}
+    cands: list[Candidate] = []
+    for r in priced:
+        if r["trip"] == route.trip:
+            st, notes = status[r["id"]]
+            cands.append(Candidate(r["total_jpy"], [r], "왕복" if r["trip"] == "round" else "편도", st, notes))
+    if route.trip == "round":
+        outs = [r for r in priced if r["trip"] == "one-way" and r["direction"] == "out"]
+        backs = [r for r in priced if r["trip"] == "one-way" and r["direction"] == "back"]
+        for o in outs:
+            for b in backs:
+                nights = (date.fromisoformat(b["depart_date"]) - date.fromisoformat(o["depart_date"])).days
+                if not route.stay_min_nights <= nights <= route.stay_max_nights:
+                    continue
+                st = tf.combine([status[o["id"]][0], status[b["id"]][0]])
+                cands.append(Candidate(o["total_jpy"] + b["total_jpy"], [o, b], "편도+편도", st,
+                                       status[o["id"]][1] + status[b["id"]][1]))
+    return cands
+
+
+def _hm(value: str | None) -> str:
+    return value.split("T", 1)[1][:5] if value and "T" in value else "?"
+
+
+def _schedule(r, route) -> str:
+    legs = tf.split_legs(json.loads(r["segments_json"]), r["trip"], r["direction"], route.destination)
+    out = []
+    dates = {"out": r["depart_date"], "back": r["return_date"] if r["trip"] == "round" else r["depart_date"]}
+    for name in ("out", "back"):
+        if legs.get(name):
+            dep, arr = tf.leg_times(legs[name])
+            label = "가는 편" if name == "out" else "오는 편"
+            out.append(f"{label} {dates[name][5:]} {_hm(dep)}→{_hm(arr)}")
+    return " / ".join(out)
+
+
+def _cand_line(rank: int, c: Candidate, route) -> str:
+    flights = " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts)
+    paths = " + ".join("직항" if p["stops"] == 0 else f"경유({p['via']})" for p in c.parts)
+    sched = " / ".join(_schedule(p, route) for p in c.parts)
+    links = " + ".join(f"[{p['site']}]({p['source_url']})" for p in c.parts)
+    warns: list[str] = []
+    for p in c.parts:
+        for w in json.loads(p["warnings"] or "[]") + ([] if p["currency"] == "JPY" else [f"{p['price']:,.0f} {p['currency']} 표시"]):
+            if w not in warns:
+                warns.append(w)
+    warns += [n for n in c.notes if n not in warns]
+    if any(p["confidence"] == "snippet" for p in c.parts):
+        warns.append("검색 요약 기준")
+    return f"| {rank} | {yen(c.total)} | {c.kind} | {flights} | {paths} | {sched} | {links} | {'; '.join(warns)} |"
+
+
+def previous_best(log_root: Path, current_dir: Path, route) -> tuple[float, str] | None:
+    """同じ条件(路線キー・出発日・旅程種別・滞在泊数)で過去に検索した実行の最安総額。"""
+    best = None
+    if not log_root.exists():
+        return None
+    for d in log_root.iterdir():
+        sp = d / "summary.json"
+        if d == current_dir or not sp.exists():
+            continue
+        s = json.loads(sp.read_text(encoding="utf-8"))
+        same = (s.get("key") == route.key and s.get("depart_start") == route.depart_start
+                and s.get("depart_end") == route.depart_end and s.get("trip") == route.trip
+                and s.get("stay_nights") == [route.stay_min_nights, route.stay_max_nights])
+        if same and s.get("best_total_jpy") is not None and (best is None or s["best_total_jpy"] < best[0]):
+            best = (s["best_total_jpy"], d.name[:8])
+    return best
+
+
+def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, current: list[dict],
+                   failures: list[dict], rejected: list, now: datetime,
+                   log_root: Path | None = None) -> tuple[str, float | None]:
+    """この実行で見つけた運賃だけでレポートを作る(過去の運賃は混ぜない)。"""
+    rep = cfg.settings["report"]
     today = now.date().isoformat()
-    cur_cut = iso_jst(now - timedelta(hours=ret["fare_current_hours"]))
     L: list[str] = [f"# {route.name} 항공권 리포트 ({today})", ""]
-    L.append(f"조건: {'/'.join(route.origin)} → {'/'.join(route.destination)}, "
-             f"{'왕복' if route.trip == 'round' else '편도'}, 출발 {route.depart_start}~{route.depart_end}, "
+    dates = f"출발 {route.depart_start}" + (f"~{route.depart_end}" if route.depart_end != route.depart_start else "")
+    if route.trip == "round":
+        dates += f", 체류 {route.stay_min_nights}~{route.stay_max_nights}박"
+    L.append(f"조건: {'/'.join(route.origin)} → {'/'.join(route.destination)} (노선키 {route.key}), "
+             f"{'왕복' if route.trip == 'round' else '편도'}, {dates}(±{route.flex_days}일), "
              f"경유 최대 {route.max_stops}회" + (f" (허용 경유지 {', '.join(route.allowed_via)})" if route.max_stops and route.allowed_via else "")
              + f", 수하물 {route.baggage_kg}kg 기준. 금액은 모두 엔화 환산.")
     L.append("")
-    L.append("> 가격은 웹검색으로 확인한 시점의 값입니다. 예약 전에 반드시 출처 링크(항공사 공식)에서 다시 확인하세요.")
+    L.append(f"> 이 리포트는 이번 실행({log_dir.name})에서 새로 검색한 결과만 사용합니다. "
+             "가격은 확인 시점의 값이므로 예약 전에 반드시 출처 링크(항공사 공식)에서 다시 확인하세요.")
     L.append("")
 
-    current = conn.execute(
-        "SELECT * FROM fares WHERE route_id=? AND observed_at >= ? AND depart_date >= ?",
-        (route_id, cur_cut, today)).fetchall()
-    priced = [r for r in current if r["total_jpy"] is not None]
     no_total = sorted([r for r in current if r["total_jpy"] is None],
                       key=lambda r: (r["price_jpy"] is None, r["price_jpy"] or 0))
-    # 往復設定では片道1区間を往復総額と同列に並べない(片道は往路最安+復路最安の組み合わせとして比較)
-    combo = None
-    one_way = [r for r in priced if r["trip"] == "one-way"]
-    if route.trip == "round":
-        outs = sorted([r for r in one_way if r["direction"] == "out"], key=lambda r: r["total_jpy"])
-        backs = sorted([r for r in one_way if r["direction"] == "back"], key=lambda r: r["total_jpy"])
-        if outs and backs:
-            combo = (outs[0], backs[0], outs[0]["total_jpy"] + backs[0]["total_jpy"])
-        with_total = sorted([r for r in priced if r["trip"] == "round"], key=lambda r: r["total_jpy"])
-    else:
-        with_total = sorted(priced, key=lambda r: r["total_jpy"])
+    cands = build_candidates([r for r in current if r["total_jpy"] is not None], route)
+    top = sorted([c for c in cands if c.status == tf.PASS], key=lambda c: c.total)[: rep["top_n"]]
+    unknown = sorted([c for c in cands if c.status == tf.UNKNOWN], key=lambda c: c.total)[: rep["top_n"]]
+    n_fail = sum(1 for c in cands if c.status == tf.FAIL)
+    active = [f"{tf.LABEL[k]} {getattr(route, key)[0]}~{getattr(route, key)[1]}"
+              for k, key in tf.WINDOW_KEYS.items() if tf.is_active(getattr(route, key))]
 
-    # 目標価格(往復総額と片道組み合わせの安い方)
-    best_now = min([x for x in [with_total[0]["total_jpy"] if with_total else None, combo[2] if combo else None]
-                    if x is not None], default=None)
+    # 目標価格
+    best_now = top[0].total if top else None
     if route.target_price_jpy and best_now is not None and best_now <= route.target_price_jpy:
         L.append(f"## 🎯 목표가({yen(route.target_price_jpy)}) 이하 발견: {yen(best_now)}")
         L.append("")
 
-    # 歴代最安との比較(今回より前の記録)
-    best_prev = conn.execute(
-        "SELECT MIN(total_jpy) AS m FROM fares WHERE route_id=? AND observed_at < ? AND total_jpy IS NOT NULL AND trip=?",
-        (route_id, cur_cut, route.trip)).fetchone()["m"]
-    L.append("## 현재 최저가 후보")
+    # 同じ条件で過去に検索した結果との比較(search_log の summary.json)
+    prev = previous_best(log_root or log_dir.parent, log_dir, route)
+    L.append(f"## 최저가 TOP {rep['top_n']}")
     L.append("")
-    if with_total:
-        best = with_total[0]["total_jpy"]
-        if best_prev is None:
-            L.append(f"이번 최저 총액 {yen(best)} (비교할 이전 기록 없음)")
-        elif best < best_prev:
-            L.append(f"**신저가** {yen(best)} (이전 최저 {yen(best_prev)})")
+    L.append("시간 조건: " + (", ".join(active) if active else "없음(모든 시간)")
+             + (f" — 조건 밖 {n_fail}건 제외" if n_fail else ""))
+    L.append("")
+    if top:
+        best = top[0].total
+        if prev is None:
+            L.append(f"이번 최저 총액 {yen(best)} (같은 조건의 이전 검색 없음)")
+        elif best < prev[0]:
+            L.append(f"**이전 검색보다 저렴** {yen(best)} (이전 최저 {yen(prev[0])}, {prev[1]} 검색)")
         else:
-            L.append(f"이번 최저 총액 {yen(best)} / 이전 최저 {yen(best_prev)}")
+            L.append(f"이번 최저 총액 {yen(best)} / 같은 조건 이전 최저 {yen(prev[0])} ({prev[1]} 검색)")
         L.append("")
-        L.append(FARE_HEADER)
-        L.extend(_fare_line(r) for r in with_total[: rep["top_n"]])
+        L.append(CAND_HEADER)
+        L.extend(_cand_line(i + 1, c, route) for i, c in enumerate(top))
     else:
-        L.append(f"최근 {ret['fare_current_hours']}시간 안에 확인한, 총액 계산이 가능한 가격이 없습니다.")
+        L.append("이번 검색에서 조건을 만족하고 총액 계산이 가능한 일정이 없습니다.")
     L.append("")
 
-    if route.trip == "round" and one_way:
-        L.append("## 편도 2장 조합")
+    if unknown:
+        L.append("## 시각 미확인 (시간 조건 충족 여부를 알 수 없음)")
         L.append("")
-        if combo:
-            o, b, total = combo
-            L.append(f"가는 편 최저 {yen(o['total_jpy'])} ({o['carriers']} {o['depart_date']}) + "
-                     f"오는 편 최저 {yen(b['total_jpy'])} ({b['carriers']} {b['depart_date']}) = **{yen(total)}** (수하물 포함)")
-        else:
-            L.append("가는 편·오는 편 중 한쪽만 확인되어 조합을 계산하지 못했습니다.")
-        L.append("")
-        L.append(FARE_HEADER)
-        L.extend(_fare_line(r) for r in sorted(one_way, key=lambda r: (r["direction"], r["total_jpy"]))[: rep["top_n"]])
+        L.append(CAND_HEADER)
+        L.extend(_cand_line(i + 1, c, route) for i, c in enumerate(unknown))
         L.append("")
 
-    # 直行 vs 韓国経由
-    if route.max_stops > 0 and with_total:
-        d = [r for r in with_total if r["stops"] == 0]
-        v = [r for r in with_total if r["stops"] > 0]
+    # 直行 vs 経由(条件を満たす候補のみ)
+    passing = sorted([c for c in cands if c.status == tf.PASS], key=lambda c: c.total)
+    if route.max_stops > 0 and passing:
+        d = [c for c in passing if c.direct]
+        v = [c for c in passing if not c.direct]
         L.append("## 직항 vs 경유")
         L.append("")
-        L.append(f"- 직항 최저: {yen(d[0]['total_jpy']) if d else '없음'}")
-        L.append(f"- 경유 최저: {yen(v[0]['total_jpy']) if v else '없음'}"
-                 + (f" ({v[0]['via']}, 직항 대비 {yen(d[0]['total_jpy'] - v[0]['total_jpy'])} 저렴)"
-                    if d and v and v[0]["total_jpy"] < d[0]["total_jpy"] else ""))
+        L.append(f"- 직항 최저: {yen(d[0].total) if d else '없음'}")
+        L.append(f"- 경유 최저: {yen(v[0].total) if v else '없음'}"
+                 + (f" (직항 대비 {yen(d[0].total - v[0].total)} 저렴)" if d and v and v[0].total < d[0].total else ""))
         L.append("")
 
     if no_total:
@@ -160,7 +239,7 @@ def build(conn: sqlite3.Connection, cfg: Config, route_id: str, now: datetime) -
     L.append("")
 
     # セール
-    sales = conn.execute("SELECT * FROM sales WHERE route_id=? ORDER BY COALESCE(sale_end, '9999')", (route_id,)).fetchall()
+    sales = conn.execute("SELECT * FROM sales WHERE route_id=? ORDER BY COALESCE(sale_end, '9999')", (route.key,)).fetchall()
     live = [s for s in sales if s["status"] in ("active", "upcoming")]
     L.append("## 진행 중·예정 특가")
     L.append("")
@@ -191,18 +270,14 @@ def build(conn: sqlite3.Connection, cfg: Config, route_id: str, now: datetime) -
         L.append("기록된 과거 특가가 없습니다.")
     L.append("")
 
-    # 直近実行の失敗・拒否
-    last = conn.execute("SELECT run_id FROM runs WHERE route_id=? ORDER BY ingested_at DESC LIMIT 1", (route_id,)).fetchone()
-    if last:
-        fails = conn.execute("SELECT target, reason FROM failures WHERE run_id=?", (last["run_id"],)).fetchall()
-        rejs = conn.execute("SELECT kind, ref, reason FROM rejections WHERE run_id=?", (last["run_id"],)).fetchall()
-        L.append(f"## 이번 실행에서 확인 못 한 것 ({last['run_id']})")
-        L.append("")
-        if not fails and not rejs:
-            L.append("없음.")
-        for f in fails:
-            L.append(f"- 조사 실패: {f['target']} — {f['reason']}")
-        for r in rejs:
-            L.append(f"- 저장 거절({r['kind']}): {r['ref']} — {r['reason']}")
-        L.append("")
-    return "\n".join(L)
+    # この実行の失敗・拒否(黙って欠落させない)
+    L.append("## 이번 실행에서 확인 못 한 것")
+    L.append("")
+    if not failures and not rejected:
+        L.append("없음.")
+    for f in failures:
+        L.append(f"- 조사 실패: {f['target']} — {f['reason']}")
+    for kind, ref, reason in rejected:
+        L.append(f"- 저장 거절({kind}): {ref} — {reason}")
+    L.append("")
+    return "\n".join(L), (top[0].total if top else None)

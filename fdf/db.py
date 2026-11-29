@@ -8,51 +8,9 @@ from .config import ROOT
 
 DEFAULT_DB = ROOT / "data" / "fdf.sqlite"
 
+# 運賃は DB に蓄積しない(実行ごとに search_log/ に保存)。DB はセール履歴・セールページ URL・為替のみ。
+# 旧版で作られた fares/runs/rejections/failures テーブルが残っていても使わない。
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS runs (
-    run_id TEXT PRIMARY KEY,
-    route_id TEXT NOT NULL,
-    started_at TEXT,
-    ingested_at TEXT NOT NULL,
-    file TEXT,
-    accepted_fares INTEGER DEFAULT 0,
-    accepted_sales INTEGER DEFAULT 0,
-    rejected INTEGER DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS fares (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id TEXT NOT NULL,
-    route_id TEXT NOT NULL,
-    market TEXT NOT NULL,
-    site TEXT NOT NULL,
-    site_type TEXT NOT NULL,
-    source_url TEXT NOT NULL,
-    source_date TEXT,
-    observed_at TEXT NOT NULL,
-    confidence TEXT NOT NULL,
-    trip TEXT NOT NULL,
-    direction TEXT NOT NULL DEFAULT 'out',
-    depart_date TEXT NOT NULL,
-    return_date TEXT,
-    itinerary_key TEXT,
-    carriers TEXT NOT NULL,
-    flight_nos TEXT,
-    stops INTEGER NOT NULL,
-    via TEXT,
-    self_transfer INTEGER NOT NULL,
-    segments_json TEXT NOT NULL,
-    price REAL NOT NULL,
-    currency TEXT NOT NULL,
-    price_jpy REAL,
-    baggage_included INTEGER,
-    baggage_fee REAL,
-    baggage_fee_jpy REAL,
-    total_jpy REAL,
-    fx_date TEXT,
-    sale_id TEXT,
-    warnings TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_fares_route ON fares(route_id, observed_at);
 CREATE TABLE IF NOT EXISTS sales (
     sale_id TEXT PRIMARY KEY,
     route_id TEXT NOT NULL,
@@ -86,17 +44,6 @@ CREATE TABLE IF NOT EXISTS fx_rates (
     currency TEXT NOT NULL,
     jpy_per_unit REAL NOT NULL,
     PRIMARY KEY (date, currency)
-);
-CREATE TABLE IF NOT EXISTS rejections (
-    run_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    ref TEXT,
-    reason TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS failures (
-    run_id TEXT NOT NULL,
-    target TEXT NOT NULL,
-    reason TEXT NOT NULL
 );
 """
 

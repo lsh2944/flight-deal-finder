@@ -1,6 +1,6 @@
 # flight-deal-finder
 
-웹검색으로 항공권 최저가와 항공사 특가를 찾아 기록·비교하는 프로젝트. 사용자가 원할 때 `/flight-search <route-id>` 스킬로 직접 실행한다(예약 자동 실행 없음: 사용자가 PC를 매일 켜지 않음).
+웹검색으로 항공권 최저가와 항공사 특가를 찾아 기록·비교하는 프로젝트. 사용자가 원할 때 `/flight-search` 스킬로 직접 실행한다(예약 자동 실행 없음: 사용자가 PC를 매일 켜지 않음). 실행마다 출발지·도착지·날짜를 사용자에게 묻고 **매번 새로 검색**한다(사용자 결정 2026-11-29: 과거 운임 재사용 안 함, 결과는 `search_log/`에 보관만).
 
 ## 최우선 원칙 (사용자 지정 중요사항)
 
@@ -10,18 +10,19 @@
 
 ## 구조와 흐름
 
-- `config/routes.toml`: 노선 조건(공항, 날짜, 경유 수 `max_stops`, 허용 경유지 `allowed_via`, 수하물 기준 등). 노선 추가·변경은 여기서만.
+- `config/routes.toml`: `[defaults]` = 매번 묻지 않는 기본 조건(경유 수 `max_stops`, 허용 경유지 `allowed_via`, 시간대, 수하물 등). 출발지·도착지·날짜(묻는 항목)는 넣으면 로드 오류. 실행 시 `--set`으로 그 실행만 덮어쓴다.
 - `README.md`: 공개용 원칙(비영리·무료·약관 준수)과 약관 판정표·재확인 규칙. 판정이 바뀌면 `airlines.toml`과 함께 갱신(두 곳이 어긋나지 않게).
-- `config/airlines.toml`: 노선별 확인 항공사. 특가 페이지 URL은 적지 않고, 실행 중 검증한 URL만 DB `sources`에 쌓는다(기억 기반 URL로 인한 오정보 방지).
+- `config/airlines.toml`: 노선키(도시 코드 `TYO-BKK` 형식)별 확인 항공사. 새 노선은 항공사 `routes`에 키를 추가해 연결(약관 판정은 항공사 단위로 공유). 특가 페이지 URL은 적지 않고, 실행 중 검증한 URL만 DB `sources`에 쌓는다(기억 기반 URL로 인한 오정보 방지).
 - `config/settings.toml`: 보존·정리 기한, 시장 가격차 임계값, 환율 API.
 - `docs/search-method.md`: 검색 방법·출처 우선순위·신선도 규칙. 스킬이 이 문서를 따른다.
 - `.claude/skills/flight-search/`: 실행 절차(SKILL.md)와 결과 JSON 형식(result-schema.md).
 - `fdf/` 패키지 (`python -m fdf <명령>`, 프로젝트 루트에서 실행):
-  - `prepare --route ID`: 검색 계획(날짜 샘플, 항공사, 재확인할 특가, 알려진 특가 URL) 출력. 날짜 미설정이면 오류로 멈춘다.
-  - `ingest FILE`: Claude가 쓴 결과 JSON 검증 → 환율 변환 → DB 저장 → 만료 정리. 처리한 파일은 `data/inbox/processed/`로 이동.
-  - `report --route ID`: `reports/<route>-<날짜>.md` 생성.
-  - `expire`: 만료 정리만 실행.
-- 데이터: `data/fdf.sqlite` (fares, sales, sources, fx_rates, runs, rejections, failures).
+  - `prepare --key --name --origin --destination --depart [--depart-end] (--return | --one-way) [--set k=v]`: `search_log/<YYYYMMDD-HHMMSS>_<노선키>/` 생성 + `params.json` 저장 + 검색 계획 출력. 왕복 체류 박수 = (귀국일-출발일) ± `flex_days`.
+  - `ingest <log_dir>`: 같은 폴더의 `results.json` 검증 → 환율 변환 → `fares.json`·`report.md`·`summary.json` 작성. 특가·특가 URL·환율만 DB 반영 + 만료 정리. `summary.json`이 있으면 중복 반영 거부.
+  - `report <log_dir>`: 그 폴더의 리포트 재생성.
+  - `expire`: 특가 만료 정리만 실행.
+- 데이터: `search_log/`(실행별 파라미터·결과·리포트, 저장소에 커밋 — 사용자 결정), `data/fdf.sqlite`(sales, sources, fx_rates만. 구버전이 만든 fares·runs 등 테이블이 남아 있어도 사용 안 함, `.gitignore`). `reports/`는 구버전 산출물(새로 쓰지 않음). 로컬 DB의 `sales.route_id`는 2026-11-29에 `tokyo-bangkok` → `TYO-BKK`로 옮김(노선키 방식 전환).
+- 리포트는 **그 실행의 운임만** 사용한다(과거 실행 혼입 없음). "같은 조건 이전 검색"(노선키·출발일 범위·편도/왕복·체류 박수가 모두 같은 `summary.json`)의 최저 총액과만 비교한다.
 
 ## 함정·결정
 
@@ -45,6 +46,8 @@
 - 왕복은 `segments`(가는 편)와 `return_segments`(오는 편)를 나눠 각각 경유 수·경유지를 검증한다.
 - 검색 결과 요약만 보고 얻은 가격은 `confidence = "snippet"`. 리포트에서 구분 표시하며, 예약 전 공식 사이트 재확인이 전제다.
 - 시각 문자열에 시간대가 없으면 JST(+09:00)로 해석한다.
+- 출발·도착 시간대(`routes.toml`의 `out_/back_` × `depart_/arrive_window`)는 **리포트에서만** 거른다(`fdf/timefilter.py`, 사용자 결정 2026-11-29). ingest는 시간과 무관하게 저장하므로 조건을 바꿔도 재검색이 필요 없다. 비교는 세그먼트에 적힌 현지 시각 그대로(시간대 변환 없음). 시각을 모르는 운임은 "시각 미확인" 표로 따로 보이고, 조건 밖은 건수만 표시. 왕복 운임의 세그먼트는 목적지 도착까지를 가는 편으로 나눈다(`split_legs`).
+- 리포트 "최저가 TOP N"(`settings.toml` `top_n`, 기본 5)은 왕복 운임 + 편도 가는 편×오는 편 조합(체류 박수 범위 안)을 한 목록에 섞어 총액 순으로 보여 주며, 각 구성의 출처 링크를 모두 붙인다.
 
 ## 테스트
 

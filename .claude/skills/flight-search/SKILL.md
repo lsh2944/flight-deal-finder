@@ -1,11 +1,11 @@
 ---
 name: flight-search
-description: 설정된 노선(config/routes.toml)의 항공권 최저가와 항공사 특가를 무료 웹검색으로 조사해 DB에 기록하고 리포트를 만든다. 사용자가 /flight-search <route-id> 로 실행할 때 사용.
+description: 실행할 때마다 출발지·도착지·날짜를 사용자에게 물은 뒤, 그 조건의 항공권 최저가와 항공사 특가를 무료 웹검색·약관 허용 항공사 브라우저 검색으로 새로 조사해 search_log/ 에 기록하고 리포트를 만든다. 사용자가 /flight-search 로 실행할 때 사용.
 ---
 
 # flight-search
 
-인자: 노선 id (예: `tokyo-bangkok`). 없으면 `config/routes.toml`의 노선 목록을 보여 주고 고르게 한다.
+매 실행은 **새로 검색**한다. 과거 실행의 운임은 재사용하지 않는다(새 편·가격 변동 반영). 과거 결과는 `search_log/`에 보관만 한다.
 
 ## 반드시 지킬 원칙
 
@@ -16,9 +16,22 @@ description: 설정된 노선(config/routes.toml)의 항공권 최저가와 항�
 
 ## 절차
 
-1. **계획 받기**: 프로젝트 루트에서 `python -m fdf prepare --route <id>` 실행.
-   - 오류(날짜 미설정, 기간 경과)면 사용자에게 알리고 `routes.toml` 수정 여부를 물은 뒤 멈춘다.
-   - 출력의 `conditions`, `sample_depart_dates`, `airlines`, `known_sales`(`needs_recheck`), `known_sources`, `run_id`, `inbox_file`을 기억한다.
+0. **검색 조건 묻기 (매번 필수, 건너뛰지 않음)**: 질문 도구(AskUserQuestion)로 하나씩 묻는다. 직전 실행 값이 있으면(`search_log/` 최신 폴더의 `params.json`) "지난번과 같게(값 표시)" 선택지를 첫 번째로 두고, 다른 값은 직접 입력(Other)으로 받는다.
+   1. 출발지 (도시 또는 공항)
+   2. 도착지 (도시 또는 공항)
+   3. 출발일 (하루 또는 범위)
+   4. 귀국일, 또는 편도
+   - 도시 이름은 공항 코드 목록과 도시 코드 노선키로 바꾼다(예: 도쿄 → NRT,HND / 키 TYO, 방콕 → BKK,DMK / 키 BKK, 서울 → ICN,GMP / 키 SEL, 오사카 → KIX,ITM / 키 OSA). 바꾼 결과(공항·노선키·날짜·왕복/편도·체류 박수)를 한 줄로 보여 주고, 애매하거나 처음 보는 도시면 확인받은 뒤 진행한다.
+   - 사용자가 답에 다른 조건(경유 수, 시간대, 수하물 등)을 함께 말하면 이번 실행만 `--set key=value`로 반영한다. 말하지 않은 조건은 `config/routes.toml`의 `[defaults]`를 쓴다(기본값을 묻지 않는다).
+
+1. **계획 받기**: 프로젝트 루트에서 실행.
+   ```
+   python -m fdf prepare --key TYO-BKK --name 도쿄-방콕 --origin NRT,HND --destination BKK,DMK --depart 2027-02-06 --return 2027-02-09 [--depart-end YYYY-MM-DD] [--one-way] [--set max_stops=0]
+   ```
+   - `search_log/<날짜시각>_<노선키>/`가 만들어지고 `params.json`이 저장된다.
+   - 오류(지난 날짜, 형식 오류)면 사용자에게 알리고 조건을 다시 묻는다.
+   - 출력의 `conditions`, `sample_depart_dates`, `airlines`, `browser_targets`, `known_sales`(`needs_recheck`), `known_sources`, `log_dir`, `results_file`을 기억한다.
+   - **`airlines_missing: true`(처음 검색하는 노선)**: 웹검색으로 그 노선(직항·허용 경유)을 운항하는 항공사를 찾는다. `config/airlines.toml`에 이미 있는 항공사는 `routes`에 노선키만 추가하고 판정은 그대로 쓴다. 처음 보는 항공사는 `browser_access = "unknown"`으로 추가하고, 약관을 확인할지 사용자에게 묻는다(확인 전에는 브라우저 검색 금지). 추가 후 `prepare`를 다시 실행할 필요는 없고 그 항공사들을 이번 조사 대상으로 쓴다.
 
 2. **특가 재확인**: `known_sales` 중 `needs_recheck: true`인 항목을 출처 URL에서 다시 확인 → `sale_rechecks`에 `confirmed` / `ended` / `not_found`로 기록.
 
@@ -26,7 +39,7 @@ description: 설정된 노선(config/routes.toml)의 항공권 최저가와 항�
    - 각 항공사의 일본어·한국어 공식 사이트에서 진행 중·예정 특가를 찾는다. `known_sources`에 URL이 있으면 거기부터 본다.
    - 과거 특가 시기도 조사한다(공식 보도자료·뉴스로 출처가 있는 것만). 과거 건은 지난 날짜 그대로 넣으면 자동으로 `ended` 이력이 된다.
    - 확인한 특가 페이지 URL은 `sources`에 `ok: true`, 열리지 않은 기존 URL은 `ok: false`로 기록.
-   - 특가가 이 노선(도쿄-방콕, 또는 한국 경유 구간)에 해당하는지 `covers_route`로 표시.
+   - 특가가 이번 노선(또는 경유 구간)에 해당하는지 `covers_route`로 표시.
 
 4. **운임 조사**: `docs/search-method.md` 1~2절 기준.
    - `sample_depart_dates` 각 날짜 ±`flex_days`를 대상으로, 항공사 공식 운임 캘린더 → OTA·비교 사이트의 공개 정보 순으로 확인.
@@ -41,15 +54,18 @@ description: 설정된 노선(config/routes.toml)의 항공권 최저가와 항�
    - 검색 횟수는 항공사당 실행 1회에 왕복 기준 검색 몇 번(기준 일정 + ±`flex_days` 몇 개) 이내. 반복·대량 조회 금지.
    - 결과 화면에서 편명·출발/도착 시각·가격·포함 수하물을 읽어 `fares`에 `confidence: "page"`, `site_type: "airline"`으로 기록. `source_url`은 항공사 운임 검색 페이지 주소(개인정보·검색 파라미터가 없는 기본 URL).
    - 봇 차단 화면, CAPTCHA, 로그인 요구, 오류가 나오면 통과하려 하지 말고 그 항공사를 `failures`에 남긴다. 개인정보 입력, 좌석 선택 이후 단계, 결제 단계로 넘어가지 않는다.
-   - 한국 경유(대한항공)는 도쿄→서울→방콕 연결편 검색 결과를 같은 방식으로 기록한다.
+   - 경유편(예: 도쿄→서울→방콕)은 연결편 검색 결과를 같은 방식으로 기록한다.
+   - 사이트별 조작 요령은 `CLAUDE.md`의 "항공사별 브라우저 검색 요령"을 따른다.
 
-5. **결과 저장**: `result-schema.md` 형식으로 `inbox_file` 경로에 JSON을 쓴다(`run_id`는 prepare 출력값).
+5. **결과 저장**: `result-schema.md` 형식으로 `results_file`(= `<log_dir>/results.json`)에 JSON을 쓴다.
 
-6. **반영·리포트**:
-   - `python -m fdf ingest <inbox_file>` → 출력의 `rejected`(거절 사유)를 확인. 형식 실수로 거절된 건만 고쳐서 새 run_id로 다시 반영할 수 있다. 조건 밖이라 거절된 건은 그대로 둔다.
-   - `python -m fdf report --route <id>` → `reports/`에 저장.
+6. **반영·리포트**: `python -m fdf ingest <log_dir>`
+   - 같은 폴더에 `fares.json`(검증·엔화 환산된 운임), `report.md`, `summary.json`이 생긴다. 특가·특가 URL·환율만 DB에 반영된다.
+   - 출력의 `rejected`(거절 사유)를 확인한다. 형식 실수로 거절된 건은 `prepare`부터 새 폴더로 다시 진행할 수 있다(같은 폴더는 중복 반영 방지로 다시 ingest 불가). 조건 밖이라 거절된 건은 그대로 둔다.
+   - 리포트만 다시 만들 때: `python -m fdf report <log_dir>`.
+   - `search_log/`는 저장소에 커밋한다(사용자 결정). 커밋·push는 사용자가 요청할 때만.
 
-7. **사용자에게 요약**: 최저가 후보 상위 3~5건(총액·항공편·출처), 직항 vs 한국 경유, 일본/한국 사이트 가격차(있을 때만), 진행 중·곧 끝나는 특가, 조사 실패·거절 건수와 리포트 파일 링크. 가격은 확인 시점 값이며 예약 전 공식 사이트 재확인이 필요하다고 덧붙인다.
+7. **사용자에게 요약**: 리포트의 "최저가 TOP 5"를 총액 낮은 순으로 5건(왕복과 편도+편도 조합 통합, 각 순위의 항공편·일정·**구성 링크 전부**), 시간 조건이 있으면 그 내용과 "시각 미확인" 건수, 직항 vs 한국 경유, 일본/한국 사이트 가격차(있을 때만), 진행 중·곧 끝나는 특가, 조사 실패·거절 건수, 같은 조건의 이전 검색과의 비교(리포트에 있을 때), 리포트 파일(`<log_dir>/report.md`) 링크. 가격은 확인 시점 값이며 예약 전 공식 사이트 재확인이 필요하다고 덧붙인다.
 
 ## 약관 판정 관리
 
