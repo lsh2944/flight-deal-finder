@@ -1,0 +1,30 @@
+{
+  "sales": [
+    {
+      "sale_id": "NH-2026-11-timesale-bkk", "route_key": "TYO-BKK", "airline": "NH",
+      "name": "ANA 국제선 타임세일 — 방콕 이코노미(Economy Light, 변경·환불 불가)", "market": "JP",
+      "sale_start": "2026-11-25", "sale_end": "2026-11-30", "travel_start": "2027-01-01", "travel_end": "2027-07-31",
+      "covers_route": true, "from_price": 78000, "currency": "JPY",
+      "source_url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/",
+      "official": true, "verified_at": "2026-11-29T22:25:00+09:00"
+    },
+    {
+      "sale_id": "XJ-2026-10-year-end", "route_key": "*", "airline": "AK",
+      "name": "AirAsia(말레이시아) 연말 All Seats All Flights 세일 — 쿠알라룸푸르 출발, 도쿄-방콕 무관 (2026-11-29 정정: 기존 기록은 Thai AirAsia X·이번 노선 포함으로 잘못 기록)",
+      "market": "OTHER", "sale_start": "2026-10-19", "sale_end": "2026-10-25", "travel_start": "2026-11-02",
+      "covers_route": false,
+      "source_url": "https://newsroom.airasia.com/news/airasia-gears-up-for-the-year-end-holiday-season-with-up-to-30-off-in-its-all-seats-all-flights-sale",
+      "official": true, "verified_at": "2026-11-29T22:20:00+09:00"
+    }
+  ],
+  "sale_rechecks": [
+    {"sale_id": "NH-2026-10-intl-timesale", "result": "not_found", "checked_at": "2026-11-29T22:25:00+09:00"},
+    {"sale_id": "KE-2026-10-earlybird-europe", "result": "not_found", "checked_at": "2026-11-29T22:28:00+09:00"}
+  ],
+  "sources": [
+    {"url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/", "airline": "NH", "market": "JP", "kind": "sale_page", "ok": true}
+  ],
+  "failures": [
+    {"target": "사실관계 검증 메모", "reason": "검색 요약만 보고 기록했던 특가 4건을 원문으로 대조: Peach 2025-12 일치, AirAsia 항목 오기록(정정), ANA 2026-10·대한항공 얼리버드는 원문 확인 불가로 삭제. ANA 현재 타임세일(방콕 포함)을 놓쳤던 것을 추가"}
+  ]
+}

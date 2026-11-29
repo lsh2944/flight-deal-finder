@@ -42,6 +42,7 @@
   - 명시적 금지: Google Flights(약관이 robots.txt 위반 자동 접근 금지 + robots가 `/travel/flights/search` 차단), Skyscanner, Kayak, 호텔스컴바인(Kayak 그룹).
   - 애매: Trip.com(약관엔 자동 접속 금지 없음·개인 비상업만 허용, 그러나 robots.txt가 `/flights/showfarefirst*` 등 검색 결과 경로 차단).
   - 확인 불가: Expedia(약관 페이지에서 CAPTCHA, 통과하지 않음).
+  - Booking.com(2026-11-29): 약관 금지 조항이 "영리 목적의 모니터링·복제·스크래핑·크롤링"에 한정 → 비영리 개인 비교에 사용(평가용으로 사용, 상시 사용 여부는 미결정). 항공권 검색 URL: `https://flights.booking.com/flights/TYO.CITY-BKK.CITY/?type=ROUNDTRIP&adults=1&cabinClass=ECONOMY&from=TYO.CITY&to=BKK.CITY&depart=YYYY-MM-DD&return=YYYY-MM-DD&sort=CHEAPEST&locale=ko`(`&airlines=JL`로 항공사 필터). 같은 JAL 편이 공식 ¥77,840 vs Booking.com ¥157,181로, OTA는 항공사 전용 할인 운임을 못 파는 경우가 있다. 평가 결과: `docs/evaluation-2026-11-29.md`.
   - 큰 사이트들은 GDS·NDC·제휴 계약으로 데이터를 받는다.
 - Travelpayouts(Aviasales) Data API(2026-11-29 확인): 가입 후 토큰만 있으면 "제한 없이" 이용 가능, 요금 언급 없음. Aviasales 사용자가 최근 48시간~7일에 검색한 **캐시 가격**(실시간 아님). `/aviasales/v3/prices_for_dates`에 origin·destination·날짜·`direct`·`market`·`currency` 지정, 응답에 항공사·편명·가격·환승 수. 제휴 약관의 목적은 제휴 프로그램 홍보(자기 사이트에서 정보 제공 권장)라 개인 가격 조사만 하는 용도는 명시 금지는 없지만 본래 용도 밖(애매). 프로그램별 세부 규칙은 로그인 후 대시보드에서만 보임(미확인). 도입하면 토큰은 저장소에 넣지 않는다. → **사용자 결정(2026-11-29): 도입하지 않음.** 다시 제안하지 말 것(사용자가 먼저 꺼내면 재검토).
 - WebFetch는 항공사 사이트 대부분에서 403·타임아웃이 난다. 약관 확인도 앱 내장 브라우저로 했다(접힌 섹션은 `innerText`에 안 잡히므로 `textContent`로 읽음).
