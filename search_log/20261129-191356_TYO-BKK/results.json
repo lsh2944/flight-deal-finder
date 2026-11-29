@@ -1,0 +1,148 @@
+{
+  "run_started_at": "2026-11-29T19:13:56+09:00",
+  "fares": [
+    {
+      "market": "JP", "site": "JAL 공식(일본어·JPY)", "site_type": "airline",
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html", "observed_at": "2026-11-29T19:45:00+09:00", "confidence": "page",
+      "trip": "round", "depart_date": "2027-02-06", "return_date": "2027-02-09",
+      "segments": [{"carrier": "JL", "flight_no": "JL707", "from": "NRT", "to": "BKK", "depart": "2027-02-06T18:15", "arrive": "2027-02-06T23:35"}],
+      "return_segments": [{"carrier": "JL", "flight_no": "JL708", "from": "BKK", "to": "NRT", "depart": "2027-02-09T07:55", "arrive": "2027-02-09T15:50"}],
+      "price": 77840, "currency": "JPY", "price_includes": {"checked_bag": true, "taxes": true}
+    },
+    {
+      "market": "JP", "site": "JAL 공식(일본어·JPY)", "site_type": "airline",
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html", "observed_at": "2026-11-29T19:45:00+09:00", "confidence": "page",
+      "trip": "round", "depart_date": "2027-02-06", "return_date": "2027-02-09",
+      "segments": [{"carrier": "JL", "flight_no": "JL707", "from": "NRT", "to": "BKK", "depart": "2027-02-06T18:15", "arrive": "2027-02-06T23:35"}],
+      "return_segments": [{"carrier": "JL", "flight_no": "JL32", "from": "BKK", "to": "HND", "depart": "2027-02-09T09:50", "arrive": "2027-02-09T17:30"}],
+      "price": 82840, "currency": "JPY", "price_includes": {"checked_bag": true, "taxes": true}
+    },
+    {
+      "market": "JP", "site": "JAL 공식(일본어·JPY)", "site_type": "airline",
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html", "observed_at": "2026-11-29T19:45:00+09:00", "confidence": "page",
+      "trip": "round", "depart_date": "2027-02-06", "return_date": "2027-02-09",
+      "segments": [{"carrier": "JL", "flight_no": "JL707", "from": "NRT", "to": "BKK", "depart": "2027-02-06T18:15", "arrive": "2027-02-06T23:35"}],
+      "return_segments": [{"carrier": "JL", "flight_no": "JL34", "from": "BKK", "to": "HND", "depart": "2027-02-09T22:05", "arrive": "2027-02-10T05:45"}],
+      "price": 89340, "currency": "JPY", "price_includes": {"checked_bag": true, "taxes": true}
+    },
+    {
+      "market": "JP", "site": "ZIPAIR 공식(일본어·JPY)", "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja", "observed_at": "2026-11-29T19:38:00+09:00", "confidence": "page",
+      "trip": "round", "depart_date": "2027-02-06", "return_date": "2027-02-09",
+      "segments": [{"carrier": "ZG", "flight_no": null, "from": "NRT", "to": "BKK", "depart": "2027-02-06T17:00", "arrive": "2027-02-06T22:15"}],
+      "return_segments": [{"carrier": "ZG", "flight_no": null, "from": "BKK", "to": "NRT", "depart": "2027-02-09T23:45", "arrive": "2027-02-10T07:30"}],
+      "price": 98844, "currency": "JPY", "price_includes": {"checked_bag": false, "taxes": true}, "baggage_fee": 16000
+    },
+    {
+      "market": "KR", "site": "ZIPAIR 공식(KRW 표시)", "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja", "observed_at": "2026-11-29T19:25:00+09:00", "confidence": "page",
+      "trip": "round", "depart_date": "2027-02-06", "return_date": "2027-02-09",
+      "segments": [{"carrier": "ZG", "flight_no": null, "from": "NRT", "to": "BKK", "depart": "2027-02-06T17:00", "arrive": "2027-02-06T22:15"}],
+      "return_segments": [{"carrier": "ZG", "flight_no": null, "from": "BKK", "to": "NRT", "depart": "2027-02-09T23:45", "arrive": "2027-02-10T07:30"}],
+      "price": 856305, "currency": "KRW", "price_includes": {"checked_bag": false, "taxes": true}, "baggage_fee": 140192
+    },
+    {
+      "market": "JP", "site": "ZIPAIR 공식(일본어·JPY) 운임 캘린더", "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja", "observed_at": "2026-11-29T19:35:00+09:00", "confidence": "page",
+      "trip": "one-way", "depart_date": "2027-02-05",
+      "segments": [{"carrier": "ZG", "flight_no": null, "from": "NRT", "to": "BKK"}],
+      "price": 44363, "currency": "JPY", "price_includes": {"checked_bag": false, "taxes": true}, "baggage_fee": 8000
+    },
+    {
+      "market": "JP", "site": "ZIPAIR 공식(일본어·JPY) 운임 캘린더", "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja", "observed_at": "2026-11-29T19:35:00+09:00", "confidence": "page",
+      "trip": "one-way", "depart_date": "2027-02-07",
+      "segments": [{"carrier": "ZG", "flight_no": null, "from": "NRT", "to": "BKK"}],
+      "price": 44363, "currency": "JPY", "price_includes": {"checked_bag": false, "taxes": true}, "baggage_fee": 8000
+    },
+    {
+      "market": "JP", "site": "ZIPAIR 공식(일본어·JPY) 운임 캘린더", "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja", "observed_at": "2026-11-29T19:36:00+09:00", "confidence": "page",
+      "trip": "one-way", "depart_date": "2027-02-08",
+      "segments": [{"carrier": "ZG", "flight_no": null, "from": "BKK", "to": "NRT"}],
+      "price": 54481, "currency": "JPY", "price_includes": {"checked_bag": false, "taxes": true}, "baggage_fee": 8000
+    },
+    {
+      "market": "JP", "site": "ZIPAIR 공식(일본어·JPY) 운임 캘린더", "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja", "observed_at": "2026-11-29T19:36:00+09:00", "confidence": "page",
+      "trip": "one-way", "depart_date": "2027-02-10",
+      "segments": [{"carrier": "ZG", "flight_no": null, "from": "BKK", "to": "NRT"}],
+      "price": 54481, "currency": "JPY", "price_includes": {"checked_bag": false, "taxes": true}, "baggage_fee": 8000
+    },
+    {
+      "market": "KR", "site": "제주항공 공식(한국어·JPY 표시)", "site_type": "airline",
+      "source_url": "https://www.jejuair.net/ko/main/base/index.do", "observed_at": "2026-11-29T19:52:00+09:00", "confidence": "page",
+      "trip": "one-way", "depart_date": "2027-02-06",
+      "segments": [
+        {"carrier": "7C", "flight_no": "7C1152", "from": "NRT", "to": "PUS", "depart": "2027-02-06T10:15"},
+        {"carrier": "7C", "flight_no": "7C2551", "from": "PUS", "to": "BKK", "arrive": "2027-02-06T23:40"}
+      ],
+      "price": 79640, "currency": "JPY", "price_includes": {"taxes": true}
+    },
+    {
+      "market": "KR", "site": "제주항공 공식(한국어·JPY 표시)", "site_type": "airline",
+      "source_url": "https://www.jejuair.net/ko/main/base/index.do", "observed_at": "2026-11-29T19:52:00+09:00", "confidence": "page",
+      "trip": "one-way", "depart_date": "2027-02-06",
+      "segments": [
+        {"carrier": "7C", "flight_no": "7C1108", "from": "NRT", "to": "ICN", "depart": "2027-02-06T18:15"},
+        {"carrier": "7C", "flight_no": "7C2503", "from": "ICN", "to": "BKK", "arrive": "2027-02-07T23:50"}
+      ],
+      "price": 69830, "currency": "JPY", "price_includes": {"taxes": true}
+    },
+    {
+      "market": "KR", "site": "제주항공 공식(한국어·JPY 표시)", "site_type": "airline",
+      "source_url": "https://www.jejuair.net/ko/main/base/index.do", "observed_at": "2026-11-29T19:52:00+09:00", "confidence": "page",
+      "trip": "one-way", "depart_date": "2027-02-09",
+      "segments": [
+        {"carrier": "7C", "flight_no": "7C2504", "from": "BKK", "to": "ICN", "depart": "2027-02-09T01:00"},
+        {"carrier": "7C", "flight_no": "7C1107", "from": "ICN", "to": "NRT", "arrive": "2027-02-09T17:15"}
+      ],
+      "price": 77620, "currency": "JPY", "price_includes": {"taxes": true}
+    }
+  ],
+  "sales": [
+    {
+      "sale_id": "NH-2026-10-intl-timesale", "route_key": "*", "airline": "NH",
+      "name": "ANA 국제선 타임세일", "market": "JP",
+      "sale_start": "2026-10-15", "sale_end": "2026-10-21", "travel_start": "2026-11-01", "travel_end": "2027-07-31",
+      "covers_route": null, "source_url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/",
+      "official": true, "verified_at": "2026-11-29T19:20:00+09:00"
+    },
+    {
+      "sale_id": "MM-2025-12-intl-sale", "route_key": "*", "airline": "MM",
+      "name": "Peach 국제선 세일", "market": "JP",
+      "sale_start": "2025-12-04", "sale_end": "2025-12-12", "travel_start": "2025-12-26", "travel_end": "2026-10-23",
+      "covers_route": null, "source_url": "https://www.aviationwire.jp/?p=334471",
+      "official": false, "verified_at": "2026-11-29T19:20:00+09:00"
+    },
+    {
+      "sale_id": "XJ-2026-10-year-end", "route_key": "*", "airline": "XJ",
+      "name": "AirAsia(Thai AirAsia X 포함) 연말 All Seats All Flights 세일", "market": "OTHER",
+      "sale_start": "2026-10-19", "sale_end": "2026-10-25", "travel_start": "2026-11-02", "travel_end": "2027-09-30",
+      "covers_route": true,
+      "source_url": "https://newsroom.airasia.com/news/airasia-gears-up-for-the-year-end-holiday-season-with-up-to-30-off-in-its-all-seats-all-flights-sale",
+      "official": true, "verified_at": "2026-11-29T19:20:00+09:00"
+    },
+    {
+      "sale_id": "KE-2026-10-earlybird-europe", "route_key": "*", "airline": "KE",
+      "name": "대한항공 얼리버드(프라하·부다페스트·비엔나 출발, 한국 출발 미포함)", "market": "OTHER",
+      "sale_start": "2026-10-12", "sale_end": "2026-11-11",
+      "covers_route": false, "source_url": "https://www.koreanair.com/contents/promotion/list/2026/2610prg",
+      "official": true, "verified_at": "2026-11-29T19:20:00+09:00"
+    }
+  ],
+  "sale_rechecks": [
+    {"sale_id": "JL-2026-11-black-flyday", "result": "confirmed", "checked_at": "2026-11-29T19:05:00+09:00"},
+    {"sale_id": "ZG-2026-11-black-friday", "result": "confirmed", "checked_at": "2026-11-29T19:06:00+09:00"}
+  ],
+  "sources": [],
+  "failures": [
+    {"target": "대한항공 왕복(인천 경유) 총액", "reason": "가는 편 선택 후 다음 단계로 넘어가지 못하는 문제가 이전 실행에서 해결되지 않아 이번에는 시도하지 않음"},
+    {"target": "이스타항공 인천↔방콕 구간", "reason": "첫 화면 태국 특가 배너를 누르면 다른 페이지로 넘어가 확인 못 함, 운임 달력은 이번에 시도하지 않음"},
+    {"target": "Peach 나리타↔인천", "reason": "인천↔방콕 구간을 확보하지 못해 검색하지 않음"},
+    {"target": "Thai VietJet", "reason": "검색 폼 입력 미반영(이전 2회 실패), 새 방법 없음"},
+    {"target": "제주항공 수하물 포함 여부", "reason": "'스탠다드' 운임의 위탁 수하물 허용량이 화면에 표시되지 않음 → 총액 미계산"},
+    {"target": "이스타항공 태국 특가(Amazing Thailand)", "reason": "판매·탑승 기간을 출처에서 확인하지 못함"},
+    {"target": "대한항공 태국관광청 공동 프로모션(tat2026)", "reason": "페이지가 없음(종료 추정, 기간 미확인이라 저장하지 않음)"}
+  ]
+}

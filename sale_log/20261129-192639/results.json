@@ -1,0 +1,11 @@
+{
+  "sales": [],
+  "sale_rechecks": [],
+  "sources": [],
+  "failures": [
+    {"target": "Thai Airways·Thai VietJet·트리니티항공·진에어·에어부산·에어서울", "reason": "현재 진행 중·예정 특가를 출처(공식·뉴스)로 확인하지 못함"},
+    {"target": "이스타항공 태국 특가(Amazing Thailand)", "reason": "첫 화면 배너는 확인했으나 판매·탑승 기간을 출처에서 확인하지 못해 저장하지 않음"},
+    {"target": "진에어 진마켓(2026 하반기)", "reason": "판매 기간이 기사에 없어 저장하지 않음"},
+    {"target": "이번 실행 범위", "reason": "같은 실행의 운임 검색(search_log/20261129-191356_TYO-BKK)에서 조사한 특가 4건·재확인 2건을 그대로 반영, 중복 조사하지 않음"}
+  ]
+}

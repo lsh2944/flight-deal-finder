@@ -1,0 +1,17 @@
+{
+  "log_dir": "20261129-192639",
+  "mode": "sales",
+  "ingested_at": "2026-11-29T19:27:54+09:00",
+  "sales": 0,
+  "rechecks": 0,
+  "rejected": [],
+  "failures": 4,
+  "fx_notes": [],
+  "expire": {
+    "sales_ended": 0,
+    "sales_started": 0,
+    "sales_deleted_unverified": 0,
+    "sales_deleted_old": 0,
+    "sources_deleted": 0
+  }
+}

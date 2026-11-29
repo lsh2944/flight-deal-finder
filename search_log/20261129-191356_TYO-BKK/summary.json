@@ -1,0 +1,27 @@
+{
+  "log_dir": "20261129-191356_TYO-BKK",
+  "key": "TYO-BKK",
+  "ingested_at": "2026-11-29T19:26:26+09:00",
+  "depart_start": "2027-02-06",
+  "depart_end": "2027-02-06",
+  "trip": "round",
+  "stay_nights": [
+    2,
+    4
+  ],
+  "fares": 12,
+  "duplicates": 0,
+  "sales": 4,
+  "rechecks": 2,
+  "rejected": [],
+  "failures": 7,
+  "fx_notes": [],
+  "expire": {
+    "sales_ended": 0,
+    "sales_started": 0,
+    "sales_deleted_unverified": 0,
+    "sales_deleted_old": 0,
+    "sources_deleted": 0
+  },
+  "best_total_jpy": 77840
+}
