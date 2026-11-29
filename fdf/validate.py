@@ -9,7 +9,7 @@ JST = timezone(timedelta(hours=9))
 CURRENCIES = {"JPY", "KRW", "THB", "USD"}
 MARKETS = {"JP", "KR", "TH", "OTHER"}
 SITE_TYPES = {"airline", "ota", "metasearch", "news"}
-CONFIDENCE = {"page", "snippet"}
+CONFIDENCE = {"final", "page", "snippet"}  # final = 個人情報入力直前の最終金額画面で確認
 SALE_STATUSES = {"active", "ended", "upcoming"}
 
 
@@ -170,6 +170,23 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
 
     includes = raw.get("price_includes") or {}
     bag_inc = includes.get("checked_bag")
+    allowance = _validate_allowance(raw.get("baggage_allowance"))
+    if allowance is not None:
+        has_checked = (allowance.get("checked_pieces") or 0) > 0 or (allowance.get("checked_kg") or 0) > 0
+        if bag_inc is not None and bool(bag_inc) != has_checked:
+            warnings.append("price_includes.checked_bag 와 baggage_allowance 가 다름 → 허용량 기준으로 판단")
+        if "checked_pieces" in allowance or "checked_kg" in allowance:
+            bag_inc = has_checked  # 許容量が書かれていればそれを優先する
+        kg = allowance.get("checked_kg")
+        if has_checked and kg is not None and route.baggage_kg and kg < route.baggage_kg:
+            warnings.append(f"위탁 수하물 허용량 {kg:g}kg < 기준 {route.baggage_kg}kg")
+    for key in ("change_fee", "refund"):
+        v = raw.get(key)
+        if v is not None and not isinstance(v, (str, int, float)):
+            raise ValidationError(f"{key} 형식 오류: {v!r}")
+    brand = raw.get("fare_brand")
+    if brand is not None and not isinstance(brand, str):
+        raise ValidationError(f"fare_brand 형식 오류: {brand!r}")
     bag_fee = raw.get("baggage_fee")
     if bag_fee is not None:
         try:
@@ -210,9 +227,36 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
         "currency": raw["currency"],
         "baggage_included": None if bag_inc is None else int(bool(bag_inc)),
         "baggage_fee": bag_fee,
+        "baggage_allowance": allowance,
+        "fare_brand": brand,
+        "change_fee": raw.get("change_fee"),
+        "refund": raw.get("refund"),
         "sale_id": raw.get("sale_id") or None,
         "warnings": warnings,
     }
+
+
+def _validate_allowance(a) -> dict | None:
+    """手荷物許容量 {checked_pieces, checked_kg, carry_on_kg}(すべて任意・0以上)。"""
+    if a is None:
+        return None
+    if not isinstance(a, dict):
+        raise ValidationError(f"baggage_allowance 는 객체여야 합니다: {a!r}")
+    unknown = set(a) - {"checked_pieces", "checked_kg", "carry_on_kg"}
+    if unknown:
+        raise ValidationError(f"baggage_allowance 에 알 수 없는 키: {sorted(unknown)}")
+    out = {}
+    for k, v in a.items():
+        if v is None:
+            continue
+        try:
+            num = float(v)
+        except (TypeError, ValueError):
+            raise ValidationError(f"baggage_allowance.{k} 형식 오류: {v!r}")
+        if num < 0:
+            raise ValidationError(f"baggage_allowance.{k} 가 음수")
+        out[k] = int(num) if k == "checked_pieces" else num
+    return out
 
 
 def validate_sale(raw: dict, today: date) -> dict:

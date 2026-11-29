@@ -18,24 +18,66 @@ def yen(v) -> str:
     return "-" if v is None else f"¥{int(round(v)):,}"
 
 
-def _fare_line(r: sqlite3.Row) -> str:
+CONF_LABEL = {"final": "최종 확인", "page": "검색 화면", "snippet": "검색 요약"}
+
+
+def _money(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, (int, float)):
+        return "무료" if v == 0 else f"¥{int(v):,}"
+    return str(v)
+
+
+def baggage_text(r) -> str:
+    """手荷物を「含む/含まない」ではなく許容量で表示する(例: 위탁 23kg×2 · 기내 7kg)。"""
+    a = r.get("baggage_allowance") if isinstance(r, dict) else None
+    parts = []
+    if a:
+        pcs, kg = a.get("checked_pieces"), a.get("checked_kg")
+        if (pcs or 0) > 0 or (kg or 0) > 0:
+            parts.append("위탁 " + (f"{kg:g}kg" if kg else "용량 미확인") + (f"×{pcs}" if pcs and pcs > 1 else ""))
+        elif pcs == 0 or kg == 0:
+            parts.append("위탁 없음")
+        if a.get("carry_on_kg"):
+            parts.append(f"기내 {a['carry_on_kg']:g}kg")
+    elif r["baggage_included"] == 1:
+        parts.append("위탁 포함(허용량 미확인)")
+    elif r["baggage_included"] == 0:
+        parts.append("위탁 없음" + (f"(추가 {_money(r['baggage_fee_jpy'])})" if r.get("baggage_fee_jpy") else ""))
+    return " · ".join(parts) or "수하물 미확인"
+
+
+def conditions_text(r) -> str:
+    """確認段階・運賃種別・手荷物許容量・変更/払戻条件を1つにまとめる。"""
+    items = [CONF_LABEL.get(r["confidence"], r["confidence"])]
+    if r.get("fare_brand"):
+        items.append(r["fare_brand"])
+    items.append(baggage_text(r))
+    if r.get("change_fee") is not None:
+        items.append(f"변경 {_money(r['change_fee'])}")
+    if r.get("refund") is not None:
+        items.append(f"환불 {_money(r['refund'])}")
+    return " · ".join(items)
+
+
+def _fare_line(r) -> str:
     warns = json.loads(r["warnings"] or "[]")
     route_desc = "직항" if r["stops"] == 0 else f"경유({r['via']})"
     dates = r["depart_date"] + (f" ~ {r['return_date']}" if r["return_date"] else "")
     if r["trip"] == "one-way":
         dates += " (편도·" + ("가는 편" if r["direction"] == "out" else "오는 편") + ")"
-    conf = "요약" if r["confidence"] == "snippet" else "페이지"
     orig = "" if r["currency"] == "JPY" else f" ({r['price']:,.0f} {r['currency']})"
     return (f"| {yen(r['total_jpy'])} | {yen(r['price_jpy'])}{orig} | {r['carriers']} {r['flight_nos'] or ''} | "
             f"{route_desc} | {dates} | {MARKET_LABEL.get(r['market'], r['market'])} · [{r['site']}]({r['source_url']}) | "
-            f"{conf} | {'; '.join(warns)} |")
+            f"{conditions_text(r)} | {'; '.join(warns)} |")
 
 
-FARE_HEADER = ("| 총액(수하물 포함) | 운임 | 항공편 | 경로 | 날짜 | 출처 | 근거 | 주의 |\n"
+FARE_HEADER = ("| 총액(수하물 포함) | 운임 | 항공편 | 경로 | 날짜 | 출처 | 조건 | 주의 |\n"
                "|---|---|---|---|---|---|---|---|")
 
-CAND_HEADER = ("| 순위 | 총액(수하물 포함) | 구성 | 항공편 | 경로 | 일정(현지 시각) | 링크 | 주의 |\n"
-               "|---|---|---|---|---|---|---|---|")
+CAND_HEADER = ("| 순위 | 총액(수하물 포함) | 구성 | 항공편 | 경로 | 일정(현지 시각) | 조건 | 링크 | 주의 |\n"
+               "|---|---|---|---|---|---|---|---|---|")
 
 
 @dataclass
@@ -50,6 +92,31 @@ class Candidate:
     @property
     def direct(self) -> bool:
         return all(p["stops"] == 0 for p in self.parts)
+
+    @property
+    def final(self) -> bool:
+        return all(p["confidence"] == "final" for p in self.parts)
+
+
+def sort_key(c: Candidate):
+    # 同額なら最終確認済みを上に
+    return (c.total, not c.final)
+
+
+def rank(fares: list[dict], route) -> list[Candidate]:
+    """時間帯条件を満たす購入単位の候補を総額順に並べる(preview とレポートで同じ計算)。"""
+    cands = build_candidates([r for r in fares if r["total_jpy"] is not None], route)
+    return sorted([c for c in cands if c.status == tf.PASS], key=sort_key)
+
+
+def describe(rank_no: int, c: Candidate, route) -> dict:
+    return {
+        "rank": rank_no, "total_jpy": c.total, "kind": c.kind, "final": c.final,
+        "flights": " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts),
+        "schedule": " / ".join(_schedule(p, route) for p in c.parts),
+        "conditions": " / ".join(conditions_text(p) for p in c.parts),
+        "sources": [p["source_url"] for p in c.parts],
+    }
 
 
 def build_candidates(priced: list, route) -> list[Candidate]:
@@ -100,9 +167,8 @@ def _cand_line(rank: int, c: Candidate, route) -> str:
             if w not in warns:
                 warns.append(w)
     warns += [n for n in c.notes if n not in warns]
-    if any(p["confidence"] == "snippet" for p in c.parts):
-        warns.append("검색 요약 기준")
-    return f"| {rank} | {yen(c.total)} | {c.kind} | {flights} | {paths} | {sched} | {links} | {'; '.join(warns)} |"
+    cond = " / ".join(conditions_text(p) for p in c.parts)
+    return f"| {rank} | {yen(c.total)} | {c.kind} | {flights} | {paths} | {sched} | {cond} | {links} | {'; '.join(warns)} |"
 
 
 def previous_best(log_root: Path, current_dir: Path, route) -> tuple[float, str] | None:
@@ -145,8 +211,9 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     no_total = sorted([r for r in current if r["total_jpy"] is None],
                       key=lambda r: (r["price_jpy"] is None, r["price_jpy"] or 0))
     cands = build_candidates([r for r in current if r["total_jpy"] is not None], route)
-    top = sorted([c for c in cands if c.status == tf.PASS], key=lambda c: c.total)[: rep["top_n"]]
-    unknown = sorted([c for c in cands if c.status == tf.UNKNOWN], key=lambda c: c.total)[: rep["top_n"]]
+    passing = rank(current, route)
+    top = passing[: rep["top_n"]]
+    unknown = sorted([c for c in cands if c.status == tf.UNKNOWN], key=sort_key)[: rep["top_n"]]
     n_fail = sum(1 for c in cands if c.status == tf.FAIL)
     active = [f"{tf.LABEL[k]} {getattr(route, key)[0]}~{getattr(route, key)[1]}"
               for k, key in tf.WINDOW_KEYS.items() if tf.is_active(getattr(route, key))]
@@ -187,7 +254,6 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
         L.append("")
 
     # 直行 vs 経由(条件を満たす候補のみ)
-    passing = sorted([c for c in cands if c.status == tf.PASS], key=lambda c: c.total)
     if route.max_stops > 0 and passing:
         d = [c for c in passing if c.direct]
         v = [c for c in passing if not c.direct]

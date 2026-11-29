@@ -19,6 +19,7 @@
 - `fdf/` 패키지 (`python -m fdf <명령>`, 프로젝트 루트에서 실행):
   - `prepare --key --name --origin --destination --depart [--depart-end] (--return | --one-way) [--set k=v]`: `search_log/<YYYYMMDD-HHMMSS>_<노선키>/` 생성 + `params.json` 저장 + 검색 계획 출력. 왕복 체류 박수 = (귀국일-출발일) ± `flex_days`.
   - `ingest <log_dir>`: 같은 폴더의 `results.json` 검증 → 환율 변환 → `fares.json`·`report.md`·`summary.json` 작성. 특가·특가 URL·환율만 DB 반영 + 만료 정리. `summary.json`이 있으면 중복 반영 거부.
+  - `preview <log_dir>`: `results.json`을 검증해 임시 TOP N과 최종 확인 대상(`verify_top_n`, 최종 확인 안 된 상위)을 출력. 파일·특가 DB는 쓰지 않음(환율 캐시만). 리포트와 같은 `report.rank()` 계산.
   - `report <log_dir>`: 그 폴더의 리포트 재생성.
   - `expire`: 특가 만료 정리만 실행.
   - `sale-prepare` / `sale-ingest <dir>` / `sale-report <dir>`: 특가 확인 모드(`fdf/salewatch.py`). 등록 항공사 전체 대상, `sale_log/<YYYYMMDD-HHMMSS>/`에 `results.json`·`report.md`·`summary.json`. results에 `fares`가 있으면 거절.
@@ -48,6 +49,7 @@
 - 가격은 엔화로 통일. 환율은 Frankfurter v2(`base=JPY`, 응답 rate는 1엔당 외화 → 1/rate로 변환). API 실패 시 `fx_max_age_days` 이내 저장 환율로 대체하고, 그마저 없으면 엔화 환산 없이 경고와 함께 저장(조용히 버리지 않음).
 - 같은 편의 일본/한국 사이트 가격차는 `itinerary_key`(편도/왕복+날짜+편명들)가 같을 때만 비교한다. 편명이 하나라도 없으면 비교 대상에서 빠진다.
 - 수하물 포함 여부를 모르는 가격은 총액(`total_jpy`)을 비워 두고 "수하물 요금 미확인"으로 별도 표시한다. 추정값을 넣지 않는다.
+- 수하물은 "포함/미포함"이 아니라 허용량(`baggage_allowance`: 위탁 kg·개수, 기내 kg)으로 기록·표시한다(사용자 요청 2026-11-29). 허용량이 있으면 포함 여부는 허용량으로 판정하고, 위탁 kg가 `baggage_kg`보다 적으면 경고(포함으로는 계산). 리포트 "조건" 열 = 확인 단계(최종 확인/검색 화면/검색 요약)·운임 등급·수하물·변경/환불. 같은 총액이면 최종 확인(`confidence: "final"`)이 위.
 - 왕복은 `segments`(가는 편)와 `return_segments`(오는 편)를 나눠 각각 경유 수·경유지를 검증한다.
 - 검색 결과 요약만 보고 얻은 가격은 `confidence = "snippet"`. 리포트에서 구분 표시하며, 예약 전 공식 사이트 재확인이 전제다.
 - 시각 문자열에 시간대가 없으면 JST(+09:00)로 해석한다.

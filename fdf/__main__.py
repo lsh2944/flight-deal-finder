@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--set", action="append", default=[], help="이번 실행만 바꿀 기본 조건 key=value (TOML 표기)")
     si = sub.add_parser("ingest", help="search_log 폴더의 results.json 반영 + 리포트 생성")
     si.add_argument("log_dir")
+    spv = sub.add_parser("preview", help="results.json 검증 + 임시 TOP N·최종 확인 대상 출력(파일·특가 DB 변경 없음)")
+    spv.add_argument("log_dir")
     sr = sub.add_parser("report", help="search_log 폴더의 리포트 다시 만들기")
     sr.add_argument("log_dir")
     sub.add_parser("expire", help="만료된 특가 정리")
@@ -59,6 +61,8 @@ def main(argv: list[str] | None = None) -> int:
             summary = ingest.ingest(conn, cfg, Path(args.log_dir), now)
             print(json.dumps(summary, ensure_ascii=False, indent=2))
             print(f"\n[리포트] {Path(args.log_dir) / 'report.md'}")
+        elif args.cmd == "preview":
+            print(json.dumps(ingest.preview(conn, cfg, Path(args.log_dir), now), ensure_ascii=False, indent=2))
         elif args.cmd == "report":
             log_dir = Path(args.log_dir)
             route = ingest.load_route(cfg, log_dir)

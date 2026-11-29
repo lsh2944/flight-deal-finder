@@ -14,7 +14,7 @@
       "source_url": "https://...",        // 필수
       "source_date": "2026-11-28",        // 출처에 적힌 게시·갱신일(알 때만). 14일 넘으면 거절
       "observed_at": "2026-11-29T10:20:00+09:00",
-      "confidence": "page",               // page = 페이지에서 직접 확인 / snippet = 검색 결과 요약만
+      "confidence": "page",               // final = 개인정보 입력 직전 최종 금액 화면 / page = 검색 결과 화면 / snippet = 검색 결과 요약만
       "trip": "round",                    // round | one-way
       "depart_date": "2027-02-10",
       "return_date": "2027-02-15",        // round 일 때 필수
@@ -29,6 +29,11 @@
       "currency": "JPY",                  // JPY | KRW | THB | USD
       "price_includes": {"checked_bag": false, "taxes": true},
       "baggage_fee": 9000,                // 전체 일정 수하물 요금(같은 통화). 모르면 null
+      "baggage_allowance": {"checked_pieces": 2, "checked_kg": 23, "carry_on_kg": 7},
+                                          // 선택. 화면에 나온 허용량. 위탁 없음은 checked_pieces: 0. 적으면 price_includes.checked_bag 보다 우선
+      "fare_brand": "Economy Special",    // 선택. 운임 등급 이름(Eco, Standard, Saver 등)
+      "change_fee": 10000,                // 선택. 변경 수수료(숫자=엔, 0=무료) 또는 문자열("차액만", "불가")
+      "refund": "불가",                    // 선택. 환불 수수료(숫자) 또는 문자열("불가", "바우처")
       "self_transfer": false,             // 서로 다른 항공권을 직접 이어 타는 조합이면 true
       "sale_id": "zg-2026-12-sale"        // 특가 운임이면 sales 의 sale_id, 아니면 null
     }

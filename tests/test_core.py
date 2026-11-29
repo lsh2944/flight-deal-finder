@@ -361,6 +361,61 @@ class PrepareTest(LogTestCase):
         self.assertEqual(sorted(b["code"] for b in plan["browser_targets"]), ["7C", "JL", "KE", "MM", "NH", "VZ", "ZE", "ZG"])
 
 
+class AccuracyTest(LogTestCase):
+    def test_allowance_sets_baggage_and_warns_below_standard(self):
+        route = route_of()
+        f = validate_fare(fare(price_includes={"taxes": True}, baggage_fee=None,
+                               baggage_allowance={"checked_pieces": 1, "checked_kg": 15, "carry_on_kg": 7}), route, NOW, 14)
+        self.assertEqual(f["baggage_included"], 1)
+        self.assertIn("위탁 수하물 허용량 15kg < 기준 20kg", f["warnings"])
+        f2 = validate_fare(fare(baggage_allowance={"checked_pieces": 0, "carry_on_kg": 7}), route, NOW, 14)
+        self.assertEqual(f2["baggage_included"], 0)
+        with self.assertRaisesRegex(ValidationError, "알 수 없는 키"):
+            validate_fare(fare(baggage_allowance={"kg": 20}), route, NOW, 14)
+        with self.assertRaisesRegex(ValidationError, "음수"):
+            validate_fare(fare(baggage_allowance={"checked_kg": -1}), route, NOW, 14)
+
+    def test_report_shows_conditions_and_final_first_on_tie(self):
+        fares = [
+            fare(site="A", price=58000, baggage_fee=None, price_includes={"taxes": True},
+                 baggage_allowance={"checked_pieces": 2, "checked_kg": 23}),          # 検索画面 ¥58,000
+            fare(site="B", confidence="final", fare_brand="Economy Special", price=58000, baggage_fee=None,
+                 segments=[seg("JL", "JL707", "NRT", "BKK")], return_segments=[seg("JL", "JL708", "BKK", "NRT")],
+                 baggage_allowance={"checked_pieces": 2, "checked_kg": 23, "carry_on_kg": 10},
+                 change_fee=10000, refund="불가"),                                     # 最終確認 ¥58,000
+            fare(site="C", segments=[seg("VZ", "VZ831", "NRT", "BKK")], return_segments=[seg("VZ", "VZ830", "BKK", "NRT")],
+                 price=50000, baggage_fee=None, baggage_allowance={"checked_pieces": 0, "carry_on_kg": 7}),
+        ]
+        _, text, _ = self.run_once({"fares": fares})
+        top = text.split("## 최저가 TOP")[1].split("##")[0]
+        self.assertIn("| 1 | ¥58,000 | 왕복 | JL JL707/JL708", top)  # 同額なら最終確認が上
+        self.assertIn("최종 확인 · Economy Special · 위탁 23kg×2 · 기내 10kg · 변경 ¥10,000 · 환불 불가", top)
+        self.assertIn("검색 화면 · 위탁 23kg×2", top)
+        no_total = text.split("## 수하물 요금 미확인")[1].split("##")[0]
+        self.assertIn("위탁 없음 · 기내 7kg", no_total)
+
+    def test_preview_lists_targets_without_writing(self):
+        fares = [
+            fare(site="A", price=60000),
+            fare(site="B", confidence="final", price=50000,
+                 segments=[seg("JL", "JL707", "NRT", "BKK")], return_segments=[seg("JL", "JL708", "BKK", "NRT")]),
+            fare(site="C", price=70000, segments=[seg("TG", "TG1", "NRT", "BKK")], return_segments=[seg("TG", "TG2", "BKK", "NRT")]),
+            fare(site="D", price=80000, segments=[seg("NH", "NH1", "NRT", "BKK")], return_segments=[seg("NH", "NH2", "BKK", "NRT")]),
+            fare(site="E", price=90000, segments=[seg("KE", "KE1", "NRT", "BKK")], return_segments=[seg("KE", "KE2", "BKK", "NRT")]),
+        ]
+        plan = prepare.build_plan(self.conn, make_cfg(), dict(BASE_PARAMS), NOW, self.tmp)
+        log_dir = pathlib.Path(plan["log_dir"])
+        (log_dir / "results.json").write_text(json.dumps({"fares": fares, "sales": [
+            {"sale_id": "x", "airline": "ZG", "name": "s", "market": "JP", "sale_start": "2026-11-20",
+             "source_url": "https://e.com/s", "verified_at": "2026-11-29T10:00:00+09:00"}]}), encoding="utf-8")
+        p = ingest.preview(self.conn, make_cfg(), log_dir, NOW, fake_fx)
+        self.assertEqual([t["rank"] for t in p["top"]], [1, 2, 3, 4, 5])
+        self.assertTrue(p["top"][0]["final"])
+        self.assertEqual([t["rank"] for t in p["verify_targets"]], [2, 3, 4])  # 最終確認済み(1位)を除く上位3件
+        self.assertEqual(sorted(x.name for x in log_dir.iterdir()), ["params.json", "results.json"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM sales").fetchone()[0], 0)
+
+
 class SaleWatchTest(LogTestCase):
     def sale(self, **kw):
         s = {"sale_id": "x", "airline": "ZG", "name": "세일", "market": "JP", "source_url": "https://e.com/s",
