@@ -1,0 +1,63 @@
+{
+  "carrier_check": {
+    "checked": true,
+    "source_urls": [
+      "https://ekitan.com/timetable/airplane/international/section/all/sf-air_NRT/st-air_KUL",
+      "https://www.narita-airport.jp/ko/topics/20261015_ZG/",
+      "https://www.jal.co.jp/inter/route/narita/kualalumpur/",
+      "https://www.malaysiaairlines.com/jp/ja/plan-trip/destinations/flights-to-malaysia/flights-from-tokyo-to-malaysia.html",
+      "https://www.koreanair.com/flights/en/flights-from-seoul-to-kuala-lumpur"
+    ]
+  },
+  "fares": [
+    {
+      "market": "JP", "site": "ZIPAIR 공식(일본어·JPY)", "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja", "observed_at": "2026-11-30T13:44:55+09:00",
+      "confidence": "final", "trip": "round", "depart_date": "2027-02-10", "return_date": "2027-02-13",
+      "segments": [{"carrier": "ZG", "flight_no": null, "from": "NRT", "to": "KUL", "depart": "2027-02-10T16:50", "arrive": "2027-02-10T23:40"}],
+      "return_segments": [{"carrier": "ZG", "flight_no": null, "from": "KUL", "to": "NRT", "depart": "2027-02-13T01:10", "arrive": "2027-02-13T09:00"}],
+      "price": 84569, "currency": "JPY",
+      "price_includes": {"checked_bag": false, "taxes": true},
+      "baggage_fee": 17322,
+      "fare_brand": "Standard (수하물: Value 패키지 가는 편 ¥8,000 + 오는 편 ¥9,322, 좌석·기내식 포함)",
+      "baggage_allowance": {"carry_on_kg": 7}
+    },
+    {
+      "market": "JP", "site": "ZIPAIR 공식(일본어·JPY) 운임 캘린더", "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja", "observed_at": "2026-11-30T13:43:33+09:00",
+      "confidence": "page", "trip": "round", "depart_date": "2027-02-11", "return_date": "2027-02-14",
+      "segments": [{"carrier": "ZG", "flight_no": null, "from": "NRT", "to": "KUL"}],
+      "return_segments": [{"carrier": "ZG", "flight_no": null, "from": "KUL", "to": "NRT"}],
+      "price": 100524, "currency": "JPY",
+      "price_includes": {"checked_bag": false, "taxes": true},
+      "fare_brand": "Standard (캘린더 가는 편 ¥62,060 + 오는 편 ¥38,464)"
+    },
+    {
+      "market": "JP", "site": "Malaysia Airlines 공식(일본어·JPY)", "site_type": "airline",
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html", "observed_at": "2026-11-30T13:49:04+09:00",
+      "confidence": "page", "trip": "round", "depart_date": "2027-02-10", "return_date": "2027-02-14",
+      "segments": [{"carrier": "MH", "flight_no": "MH89", "from": "NRT", "to": "KUL", "depart": "2027-02-10T09:45", "arrive": "2027-02-10T16:55"}],
+      "return_segments": [{"carrier": "MH", "flight_no": "MH70", "from": "KUL", "to": "NRT", "depart": "2027-02-14T09:30", "arrive": "2027-02-14T17:30"}],
+      "price": 134510, "currency": "JPY",
+      "price_includes": {"checked_bag": true, "taxes": true},
+      "fare_brand": "Economy Promo",
+      "baggage_allowance": {"checked_kg": 35},
+      "change_fee": "출발 전 변경 불가",
+      "refund": "환불 불가"
+    }
+  ],
+  "pruned": [
+    {
+      "airline": "JAL", "dates": "2027-02 (월 최저, 왕복 이코노미)", "lower_bound": 130410, "currency": "JPY",
+      "best_total_jpy": 101891,
+      "source_url": "https://www.jal.co.jp/inter/route/narita/kualalumpur/",
+      "note": "날짜별 달력이 아닌 JAL 공식 노선 페이지의 월 최저 표시(최근 검색 기반 표시)"
+    }
+  ],
+  "failures": [
+    {"target": "대한항공(인천 경유)", "reason": "날짜 달력(shadow DOM)에서 2027년 2월 날짜 선택 2회 실패 — 통과 운임 미확인. 구간별 공식 표시 최저가는 도쿄-서울 왕복 ¥42,890~, 서울-쿠알라룸푸르 왕복 ₩826,500~"},
+    {"target": "말레이시아항공 2/11 출발", "reason": "가는 편 ¥95,160(MH89·MH71·MH9117)만 확인, 왕복 합계는 2/10 출발 조합만 확인"},
+    {"target": "한국 사이트(KRW) 같은 편 가격", "reason": "이번 실행에서는 일본 사이트만 검색(시장 간 가격차 미조사)"},
+    {"target": "ZIPAIR 편명", "reason": "운항정보 페이지 조회 생략(편명 null)"}
+  ]
+}

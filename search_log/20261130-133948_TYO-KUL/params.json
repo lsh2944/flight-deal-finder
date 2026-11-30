@@ -1,0 +1,49 @@
+{
+  "key": "TYO-KUL",
+  "name": "도쿄-쿠알라룸푸르",
+  "origin": [
+    "NRT",
+    "HND"
+  ],
+  "destination": [
+    "KUL"
+  ],
+  "trip": "round",
+  "depart_start": "2027-02-11",
+  "depart_end": "2027-02-11",
+  "stay_min_nights": 2,
+  "stay_max_nights": 4,
+  "flex_days": 1,
+  "max_stops": 1,
+  "allowed_via": [
+    "ICN",
+    "GMP",
+    "PUS"
+  ],
+  "allow_self_transfer": true,
+  "min_connection_min": 180,
+  "max_layover_hours": 24,
+  "baggage_kg": 20,
+  "target_price_jpy": 0,
+  "markets": [
+    "JP",
+    "KR"
+  ],
+  "out_depart_window": [
+    "00:00",
+    "23:59"
+  ],
+  "out_arrive_window": [
+    "00:00",
+    "23:59"
+  ],
+  "back_depart_window": [
+    "00:00",
+    "23:59"
+  ],
+  "back_arrive_window": [
+    "00:00",
+    "23:59"
+  ],
+  "return_date_base": "2027-02-14"
+}

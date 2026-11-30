@@ -1,0 +1,52 @@
+{
+  "log_dir": "20261130-133948_TYO-KUL",
+  "key": "TYO-KUL",
+  "ingested_at": "2026-11-30T13:51:31+09:00",
+  "depart_start": "2027-02-11",
+  "depart_end": "2027-02-11",
+  "trip": "round",
+  "stay_nights": [
+    2,
+    4
+  ],
+  "fares": 3,
+  "duplicates": 0,
+  "sales": 0,
+  "rechecks": 0,
+  "rejected": [],
+  "failures": 4,
+  "pruned": [
+    {
+      "airline": "JAL",
+      "dates": "2027-02 (월 최저, 왕복 이코노미)",
+      "lower_bound": 130410.0,
+      "currency": "JPY",
+      "best_total_jpy": 101891.0,
+      "source_url": "https://www.jal.co.jp/inter/route/narita/kualalumpur/",
+      "note": "날짜별 달력이 아닌 JAL 공식 노선 페이지의 월 최저 표시(최근 검색 기반 표시)",
+      "lower_jpy": 130410
+    }
+  ],
+  "fx_notes": [
+    "환율 API 실패: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1000)>",
+    "KRW: 사용할 수 있는 환율 없음 → 엔화 환산 불가",
+    "THB: 사용할 수 있는 환율 없음 → 엔화 환산 불가",
+    "USD: 사용할 수 있는 환율 없음 → 엔화 환산 불가"
+  ],
+  "expire": {
+    "sales_ended": 0,
+    "sales_started": 0,
+    "sales_deleted_unverified": 0,
+    "sales_deleted_old": 0,
+    "sources_deleted": 0
+  },
+  "best_total_jpy": 101891,
+  "carriers_checked_at": "2026-11-30T13:51:31+09:00",
+  "carrier_check_sources": [
+    "https://ekitan.com/timetable/airplane/international/section/all/sf-air_NRT/st-air_KUL",
+    "https://www.narita-airport.jp/ko/topics/20261015_ZG/",
+    "https://www.jal.co.jp/inter/route/narita/kualalumpur/",
+    "https://www.malaysiaairlines.com/jp/ja/plan-trip/destinations/flights-to-malaysia/flights-from-tokyo-to-malaysia.html",
+    "https://www.koreanair.com/flights/en/flights-from-seoul-to-kuala-lumpur"
+  ]
+}
