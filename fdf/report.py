@@ -23,6 +23,13 @@ def yen(v) -> str:
 CONF_LABEL = {"final": "최종 확인", "page": "검색 화면", "snippet": "검색 요약"}
 
 
+def per_person(total, adults: int) -> str:
+    """大人 2 人以上なら総額に 1 人あたり(総額÷人数)を添える。1 人なら何も付けない。"""
+    if adults <= 1 or total is None:
+        return ""
+    return f" (1인 {yen(total / adults)})"
+
+
 def _money(v) -> str:
     if v is None:
         return ""
@@ -218,11 +225,13 @@ def _cand_line(rank: int, c: Candidate, route) -> str:
                 warns.append(w)
     warns += [n for n in c.notes if n not in warns]
     cond = " / ".join(conditions_text(p) for p in c.parts)
-    return f"| {rank} | {yen(c.total)} | {c.kind} | {flights} | {paths} | {sched} | {cond} | {links} | {'; '.join(warns)} |"
+    return f"| {rank} | {yen(c.total)}{per_person(c.total, route.adults)} | {c.kind} | {flights} | {paths} | {sched} | {cond} | {links} | {'; '.join(warns)} |"
 
 
 def previous_best(log_root: Path, current_dir: Path, route) -> tuple[float, str] | None:
-    """同じ条件(路線キー・出発日・旅程種別・滞在泊数)で過去に検索した実行の最安総額。"""
+    """同じ条件(路線キー・出発日・旅程種別・滞在泊数・大人の人数)で過去に検索した実行の最安総額。
+
+    総額は人数分の合計なので人数が違う実行とは比べない(人数の無い旧 summary は 1 人)。"""
     best = None
     if not log_root.exists():
         return None
@@ -233,7 +242,8 @@ def previous_best(log_root: Path, current_dir: Path, route) -> tuple[float, str]
         s = json.loads(sp.read_text(encoding="utf-8"))
         same = (s.get("key") == route.key and s.get("depart_start") == route.depart_start
                 and s.get("depart_end") == route.depart_end and s.get("trip") == route.trip
-                and s.get("stay_nights") == [route.stay_min_nights, route.stay_max_nights])
+                and s.get("stay_nights") == [route.stay_min_nights, route.stay_max_nights]
+                and s.get("adults", 1) == route.adults)
         if same and s.get("best_total_jpy") is not None and (best is None or s["best_total_jpy"] < best[0]):
             best = (s["best_total_jpy"], d.name[:8])
     return best
@@ -263,7 +273,7 @@ def _md_category(v: dict, route, top_n: int) -> list[str]:
         L.append("")
         for i, c in enumerate(v["top"]):
             flights = " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts)
-            L.append(f"**{i + 1}위 {yen(c.total)} — {flights}** ({' + '.join(route_mark(p, route) for p in c.parts)})")
+            L.append(f"**{i + 1}위 {yen(c.total)}{per_person(c.total, route.adults)} — {flights}** ({' + '.join(route_mark(p, route) for p in c.parts)})")
             L.append(f"- 일정: {' / '.join(_schedule(p, route) for p in c.parts)}")
             for p in c.parts:
                 L.append(f"- 운임·수하물: {p['site']} · {conditions_text(p)} · 운임 {yen(p['price_jpy'])}"
@@ -307,13 +317,20 @@ def _md_category(v: dict, route, top_n: int) -> list[str]:
                 row.append("" if cell is None else f"{'≈' if cell.kind == vw.CALENDAR else '●'}{yen(cell.total)} {cell.airline}")
             L.append(f"| {d[5:]} | " + " | ".join(row) + " |")
         L.append("")
-    L.append("● 상세 확인한 총액(수하물 포함) · ≈ 달력 최저가 합(같은 항공사, 수하물 별도일 수 있음)")
+    L.append("● 상세 확인한 총액(수하물 포함) · ≈ 달력 최저가 합(같은 항공사, 수하물 별도일 수 있음)" + calendar_note(route.adults))
     L.append("")
     return L
 
 
-def _pruned_rows(pruned: list[dict], views: dict, top_n: int) -> list[dict]:
-    """省略記録に判定メモを付ける。基準は入力日程の同じ区分の TOP N 最下位。"""
+def calendar_note(adults: int) -> str:
+    """カレンダー概算(≈)は 1 人分の価格 × 人数であることの注記。"""
+    return f" × 성인 {adults}명" if adults > 1 else ""
+
+
+def _pruned_rows(pruned: list[dict], views: dict, top_n: int, adults: int = 1) -> list[dict]:
+    """省略記録に判定メモを付ける。基準は入力日程の同じ区分の TOP N 最下位。
+
+    lower_jpy は ingest で大人 N 人分(1 人分の下限 × N)に換算済み。lower_bound は 1 人分のまま。"""
     rows = []
     for p in pruned:
         cat = p.get("category")
@@ -332,7 +349,10 @@ def _pruned_rows(pruned: list[dict], views: dict, top_n: int) -> list[dict]:
             notes.append(f"⚠ 입력 날짜 TOP {top_n} 후보가 {len(top)}건뿐 — 이 항공사가 목록에 들 수 있었음(다시 검색 필요)")
         elif lower < top[-1].total:
             notes.append(f"⚠ 최종 {top_n}위 {yen(top[-1].total)}보다 낮음 — 다시 검색했어야 함")
-        orig = "" if p["currency"] == "JPY" else f" ({p['lower_bound']:,.0f} {p['currency']})"
+        if adults > 1:
+            orig = f" (1인 {p['lower_bound']:,.0f} {p['currency']} × {adults}명)"
+        else:
+            orig = "" if p["currency"] == "JPY" else f" ({p['lower_bound']:,.0f} {p['currency']})"
         rows.append({**p, "label": label, "notes": notes, "lower_text": f"{yen(lower)}{orig}"})
     return rows
 
@@ -356,7 +376,7 @@ def _html_card(i: int, c, route) -> dict:
         money = f"운임 {yen(p['price_jpy'])}" + ("" if p["baggage_included"] == 1 or p["baggage_fee_jpy"] is None
                                                  else f" + 수하물 {yen(p['baggage_fee_jpy'])}")
         details.append(f"{p['site']}: {conditions_text(p)} · {money}")
-    return {"rank": i + 1, "total": c.total, "mark": " + ".join(route_mark(p, route) for p in c.parts),
+    return {"rank": i + 1, "total": c.total, "per_person": per_person(c.total, route.adults).strip(), "mark": " + ".join(route_mark(p, route) for p in c.parts),
             "kind": c.kind, "confidence": CONF_LABEL.get(conf, conf), "conf_class": conf,
             "flights": " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts),
             "details": details, "warnings": _warnings_of(c),
@@ -385,7 +405,7 @@ def _html_data(title, conditions, route, views, top_n, pruned_rows, failures, re
         "title": title, "conditions": conditions, "headline": headline.replace("**", ""),
         "time_cond": "시간 조건: " + (", ".join(active) if active else "없음(모든 시간)")
                      + (f" — 조건 밖 {n_fail}건 제외" if n_fail else ""),
-        "top_n": top_n, "flex_days": route.flex_days, "categories": cats,
+        "top_n": top_n, "flex_days": route.flex_days, "calendar_note": calendar_note(route.adults), "categories": cats,
         "no_total": [f"{yen(r['price_jpy'])} {r['carriers']} {r['flight_nos'] or ''} {route_mark(r, route)} "
                      f"{r['depart_date']}{' ~ ' + r['return_date'] if r['return_date'] else ''} — "
                      f"{'; '.join(json.loads(r['warnings'] or '[]'))}" for r in no_total],
@@ -408,9 +428,10 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     if route.trip == "round":
         dates += f", 체류 {route.stay_min_nights}~{route.stay_max_nights}박"
     L.append(f"조건: {'/'.join(route.origin)} → {'/'.join(route.destination)} (노선키 {route.key}), "
-             f"{'왕복' if route.trip == 'round' else '편도'}, {dates}(±{route.flex_days}일), "
+             f"{'왕복' if route.trip == 'round' else '편도'}, 성인 {route.adults}명, {dates}(±{route.flex_days}일), "
              f"경유 최대 {route.max_stops}회" + (f" (허용 경유지 {', '.join(route.allowed_via)})" if route.max_stops and route.allowed_via else "")
-             + f", 수하물 {route.baggage_kg}kg 기준. 금액은 모두 엔화 환산.")
+             + f", 수하물 {route.baggage_kg}kg 기준. 금액은 모두 엔화 환산"
+             + (f"·성인 {route.adults}명 합계(1인 금액은 합계÷{route.adults})." if route.adults > 1 else "."))
     title, conditions = L[0][2:], L[-1]  # HTML 用(見出しと条件文)
     L.append("")
     L.append(f"> 이 리포트는 이번 실행({log_dir.name})에서 새로 검색한 결과만 사용합니다. "
@@ -536,12 +557,13 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     L.append("")
 
     # 下限による省略(調査失敗とは分けて表示する)
-    pruned_rows = _pruned_rows(pruned or [], views, rep["top_n"])
+    pruned_rows = _pruned_rows(pruned or [], views, rep["top_n"], route.adults)
     if pruned_rows:
         L.append("## 달력 최저가가 비싸 상세 검색을 생략한 것")
         L.append("")
         L.append("달력 최저가(수하물·세금 제외일 수 있음)는 그 항공사·날짜에서 낼 수 있는 가장 싼 가격이므로, "
-                 f"이 값이 이미 찾은 입력 날짜 TOP {rep['top_n']}의 {rep['top_n']}위 총액 이상이면 상세 검색해도 목록에 들 수 없습니다.")
+                 f"이 값이 이미 찾은 입력 날짜 TOP {rep['top_n']}의 {rep['top_n']}위 총액 이상이면 상세 검색해도 목록에 들 수 없습니다."
+                 + (f" 달력은 1인 가격이므로 1인 하한 × 성인 {route.adults}명으로 비교합니다." if route.adults > 1 else ""))
         L.append("")
         L.append("| 구분 | 항공사 | 날짜 | 달력 최저가(하한) | 생략 당시 기준 총액 | 출처 | 비고 |")
         L.append("|---|---|---|---|---|---|---|")

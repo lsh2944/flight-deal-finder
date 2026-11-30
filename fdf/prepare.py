@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import tomllib
 from datetime import date, datetime, timedelta
@@ -18,13 +19,24 @@ class PrepareError(Exception):
     pass
 
 
+def parse_adults(value) -> int:
+    """大人の人数(1 以上の整数)。CLI の文字列も受け付け、それ以外は理由付きで止める。"""
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+", value.strip()):
+        value = int(value.strip())
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise PrepareError(f"성인 인원은 1 이상의 정수여야 합니다: {value!r}")
+    return value
+
+
 def build_params(key: str, name: str, origin: list[str], destination: list[str], depart: str,
                  depart_end: str | None, return_date: str | None, one_way: bool, flex_days: int,
-                 overrides: dict | None = None) -> dict:
+                 overrides: dict | None = None, adults=1) -> dict:
     """実行時に聞いた条件を params にまとめる。往復の滞在泊数は 基準泊数 ± flex_days。"""
     params = {"key": key, "name": name, "origin": origin, "destination": destination,
-              "depart_start": depart, "depart_end": depart_end or depart}
+              "depart_start": depart, "depart_end": depart_end or depart, "adults": adults}
     params.update(overrides or {})
+    # --set adults=N で上書きされても同じ基準で検証する
+    params["adults"] = parse_adults(params["adults"])
     flex = int(params.get("flex_days", flex_days))
     if one_way:
         params["trip"] = "one-way"

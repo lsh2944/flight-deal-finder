@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KEY_RE = re.compile(r"^[A-Z]{3}-[A-Z]{3}$")
 AIRPORT_RE = re.compile(r"^[A-Z]{3}$")
 ASKED_FIELDS = ("key", "name", "origin", "destination", "depart_start", "depart_end",
-                "stay_min_nights", "stay_max_nights")
+                "stay_min_nights", "stay_max_nights", "adults")
 
 
 @dataclass
@@ -34,6 +34,8 @@ class Route:
     max_layover_hours: int = 24
     baggage_kg: int = 0
     target_price_jpy: int = 0
+    # 大人の人数(毎回聞く)。運賃 price は大人 N 人分の合計。旧 params.json に無ければ 1 人
+    adults: int = 1
     markets: list[str] = field(default_factory=lambda: ["JP"])
     # 時間帯条件 ["HH:MM", "HH:MM"]。既定は終日(=条件なし)。開始>終了なら日付をまたぐ帯(例 22:00~06:00)
     out_depart_window: list[str] = field(default_factory=lambda: ["00:00", "23:59"])
@@ -100,6 +102,8 @@ def make_route(cfg: Config, params: dict) -> Route:
     start, end = date.fromisoformat(route.depart_start), date.fromisoformat(route.depart_end)
     if end < start:
         raise ValueError("depart_end 가 depart_start 보다 앞섭니다")
+    if isinstance(route.adults, bool) or not isinstance(route.adults, int) or route.adults < 1:
+        raise ValueError(f"성인 인원(adults)은 1 이상의 정수여야 합니다: {route.adults!r}")
     if route.trip == "round" and not 0 <= route.stay_min_nights <= route.stay_max_nights:
         raise ValueError("체류 박수 범위가 잘못되었습니다")
     from .timefilter import parse_window  # 循環 import 回避

@@ -139,8 +139,10 @@ def carrier_check_of(payload: dict, reject) -> list[str] | None:
     return urls
 
 
-def normalize_pruned(payload: dict, to_jpy, reject) -> list[dict]:
-    """下限による省略記録を検証・円換算する。不正な項目だけ拒否し、実行は止めない。"""
+def normalize_pruned(payload: dict, to_jpy, reject, adults: int = 1) -> list[dict]:
+    """下限による省略記録を検証・円換算する。不正な項目だけ拒否し、実行は止めない。
+
+    lower_bound はカレンダーの大人 1 人分なので、総額(大人 N 人分)と比べる lower_jpy は ×N で保存する。"""
     out = []
     for raw in as_items(payload, "pruned", reject):
         ref = str(raw.get("airline", "?")) if isinstance(raw, dict) else "?"
@@ -149,7 +151,8 @@ def normalize_pruned(payload: dict, to_jpy, reject) -> list[dict]:
         except (ValidationError, TypeError, AttributeError, KeyError, ValueError) as e:
             reject("생략 기록", ref, str(e))
             continue
-        p["lower_jpy"], _ = to_jpy(p["lower_bound"], p["currency"])
+        per_person, _ = to_jpy(p["lower_bound"], p["currency"])
+        p["lower_jpy"] = None if per_person is None else per_person * adults
         out.append(p)
     return out
 
@@ -201,7 +204,7 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     # 運賃(この実行フォルダにだけ保存)
     fares, duplicates = normalize_fares(payload, route, now, ret["snippet_max_age_days"], to_jpy, reject)
 
-    pruned = normalize_pruned(payload, to_jpy, reject)
+    pruned = normalize_pruned(payload, to_jpy, reject, route.adults)
     calendar = normalize_calendar(payload, to_jpy, reject)
     carrier_sources = carrier_check_of(payload, reject)
 
@@ -217,6 +220,7 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
         "log_dir": log_dir.name, "key": route.key, "ingested_at": iso_jst(now),
         "depart_start": route.depart_start, "depart_end": route.depart_end, "trip": route.trip,
         "stay_nights": [route.stay_min_nights, route.stay_max_nights],
+        "adults": route.adults,  # 金額はすべてこの人数の合計(前回比較は同じ人数どうしだけ)
         "fares": len(fares), "duplicates": duplicates, "sales": n_sales, "rechecks": n_rechecks,
         "rejected": rejected, "failures": len(failures), "pruned": pruned, "calendar": calendar, "fx_notes": fx_notes, "expire": expired,
         "best_total_jpy": best,

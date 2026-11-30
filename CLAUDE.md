@@ -17,17 +17,17 @@
 - `docs/search-method.md`: 검색 방법·출처 우선순위·신선도 규칙. 스킬이 이 문서를 따른다.
 - `.claude/skills/flight-search/`: 실행 절차(SKILL.md)와 결과 JSON 형식(result-schema.md).
 - `fdf/` 패키지 (`python -m fdf <명령>`, 프로젝트 루트에서 실행):
-  - `prepare --key --name --origin --destination --depart [--depart-end] (--return | --one-way) [--set k=v]`: `search_log/<YYYYMMDD-HHMMSS>_<노선키>/` 생성 + `params.json` 저장 + 검색 계획 출력. 왕복 체류 박수 = (귀국일-출발일) ± `flex_days`.
+  - `prepare --key --name --origin --destination --depart [--depart-end] (--return | --one-way) [--adults N] [--set k=v]`(adults 기본 1): `search_log/<YYYYMMDD-HHMMSS>_<노선키>/` 생성 + `params.json` 저장 + 검색 계획 출력. 왕복 체류 박수 = (귀국일-출발일) ± `flex_days`.
   - `ingest <log_dir>`: 같은 폴더의 `results.json` 검증 → 환율 변환 → `fares.json`·`report.md`·`summary.json` 작성. 특가·특가 URL·환율만 DB 반영 + 만료 정리. `summary.json`이 있으면 중복 반영 거부.
   - `preview <log_dir>`: `results.json`을 검증해 임시 TOP N과 최종 확인 대상(`verify_top_n`, 최종 확인 안 된 상위)을 출력. 파일·특가 DB는 쓰지 않음(환율 캐시만). 리포트와 같은 `report.rank()` 계산.
   - `report <log_dir>`: 그 폴더의 리포트 재생성.
   - `expire`: 특가 만료 정리만 실행.
-  - `sale-prepare` / `sale-ingest <dir>` / `sale-report <dir>`: 특가 확인 모드(`fdf/salewatch.py`). 등록 항공사 전체 대상, `sale_log/<YYYYMMDD-HHMMSS>/`에 `results.json`·`report.md`·`summary.json`. results에 `fares`가 있으면 거절.
+  - `sale-prepare` / `sale-ingest <dir>` / `sale-report <dir>`: 특가 확인 모드(`fdf/salewatch.py`). 등록 항공사 전체 대상, `sale_log/<YYYYMMDD-HHMMSS>/`에 `results.json`·`report.html`·`report.md`·`summary.json`. results에 `fares`가 있으면 거절. 리포트는 `salewatch.report_data()`(DB 읽기만) 하나에서 `render_md`·`render_html`로 같이 만든다(2026-11-30, 사용자 결정 — 두 형식 내용 불일치 방지). HTML은 `html_report.CSS` 재사용·외부 리소스 없음, http(s) URL만 링크. **report.md는 분리 전 구현과 바이트 동일**이 기준이라 `tests/test_core.py`의 `SALE_GOLDEN_MD`로 고정 — md 문구를 바꾸면 이 고정값도 함께 고친다.
 - 특가 처리(검증·저장·재확인·URL 기록·환율)는 `fdf/sales.py` 하나를 두 모드가 공유한다. `sales.route_id`는 노선키 또는 `*`(항공사 전체 세일). 운임 검색은 자기 노선키와 `*`를 함께 본다.
 - 특가 "가능성" 예상(`salewatch.predictions`): 종료된 특가의 판매 기간을 올해·내년 같은 날짜로 옮겨 오늘~`soon_start_days`와 겹치면 표시. 진행 중·예정 특가가 있는 항공사는 제외(실제 정보 우선). 발표가 아님을 리포트에 명시.
 - 사용 흐름(사용자 결정 2026-11-29): 운임 검색 질문 끝에 "특가 현황도 같이?"를 묻고, 특가만 볼 때는 `/flight-search 특가`.
 - 데이터: `search_log/`(실행별 파라미터·결과·리포트, 저장소에 커밋 — 사용자 결정), `data/fdf.sqlite`(sales, sources, fx_rates만. 구버전이 만든 fares·runs 등 테이블이 남아 있어도 사용 안 함, `.gitignore`). `reports/`는 구버전 산출물(새로 쓰지 않음). 로컬 DB의 `sales.route_id`는 2026-11-29에 `tokyo-bangkok` → `TYO-BKK`로 옮김(노선키 방식 전환).
-- 리포트는 **그 실행의 운임만** 사용한다(과거 실행 혼입 없음). "같은 조건 이전 검색"(노선키·출발일 범위·편도/왕복·체류 박수가 모두 같은 `summary.json`)의 최저 총액과만 비교한다.
+- 리포트는 **그 실행의 운임만** 사용한다(과거 실행 혼입 없음). "같은 조건 이전 검색"(노선키·출발일 범위·편도/왕복·체류 박수·성인 인원 `adults`(없으면 1)가 모두 같은 `summary.json`)의 최저 총액과만 비교한다.
 
 ## 함정·결정
 
@@ -42,6 +42,8 @@
   - 2026-11-30 OTA 재확인(약관·robots.txt): 명시적 금지에 Agoda(Booking.com과 같은 AI 비서 금지 문구)·마이리얼트립(무단 스크래핑 금지 고지, 항공 도메인 robots 전체 차단)·네이버 항공권(robots.txt가 AI 학습·RAG 봇 금지, 약관 본문은 도구 차단으로 미확인) 추가. 애매에 Kiwi.com·skyticket·에어트립 추가. Skyscanner·Expedia 원문은 캡차·429로 미열람(검색 요약상 금지). **사용자 결정(2026-11-30): OTA·비교 사이트의 AI 자동 검색은 쓰지 않는다**(I6). 판정표는 README.
   - 큰 사이트들은 GDS·NDC·제휴 계약으로 데이터를 받는다.
 - Travelpayouts(Aviasales) Data API(2026-11-29 확인): 가입 후 토큰만 있으면 "제한 없이" 이용 가능, 요금 언급 없음. Aviasales 사용자가 최근 48시간~7일에 검색한 **캐시 가격**(실시간 아님). `/aviasales/v3/prices_for_dates`에 origin·destination·날짜·`direct`·`market`·`currency` 지정, 응답에 항공사·편명·가격·환승 수. 제휴 약관의 목적은 제휴 프로그램 홍보(자기 사이트에서 정보 제공 권장)라 개인 가격 조사만 하는 용도는 명시 금지는 없지만 본래 용도 밖(애매). 프로그램별 세부 규칙은 로그인 후 대시보드에서만 보임(미확인). 도입하면 토큰은 저장소에 넣지 않는다. → **사용자 결정(2026-11-29): 도입하지 않음.** 다시 제안하지 말 것(사용자가 먼저 꺼내면 재검토).
+- VSCode 확장 세션에는 앱 내장 브라우저(`mcp__Claude_Browser__*`)가 없다. 사용자 결정(2026-11-30): 그때는 Playwright MCP로 같은 레시피를 수행한다(약관 판정은 도구와 무관하게 동일 적용). Playwright 스냅샷·스크린샷은 `/Users/leeseunghak/project/.playwright-mcp/`(Git 밖)에 쌓인다.
+- 2026-11-30 이 Mac에서 `python -m fdf preview/ingest`의 환율 API(Frankfurter)가 `SSL: CERTIFICATE_VERIFY_FAILED`로 실패했다(Python 인증서 미설정 추정, 미조사). 저장 환율도 없어 KRW·THB·USD는 엔화 환산 불가 → 한국 사이트 운임을 쓰는 실행 전에 확인 필요.
 - WebFetch는 항공사 사이트 대부분에서 403·타임아웃이 난다. 약관 확인도 앱 내장 브라우저로 했다(접힌 섹션은 `innerText`에 안 잡히므로 `textContent`로 읽음).
 
 - 가격은 엔화로 통일. 환율은 Frankfurter v2(`base=JPY`, 응답 rate는 1엔당 외화 → 1/rate로 변환). API 실패 시 `fx_max_age_days` 이내 저장 환율로 대체하고, 그마저 없으면 엔화 환산 없이 경고와 함께 저장(조용히 버리지 않음).
@@ -60,6 +62,7 @@
 - 체류 범위(`prepare.build_params`, 2026-11-30 수정): 출발일이 범위면 `stay_min` = 귀국일 − 마지막 출발일 − flex, `stay_max` = 귀국일 − **첫** 출발일 + flex(이전엔 마지막 출발일만 기준이라 이른 출발 일정이 거절됨).
 - `min_connection_min`(직접 환승 최소 시간)은 검증에 쓰이지 않는다. 사용자 결정(2026-11-30): 경유지가 한국 공항뿐이라 적용 불필요, 대신 위 대기 시간 표시로 직접 판단. 다시 제안하지 말 것.
 - 구분별 TOP N(`settings.toml` `top_n`, 기본 5)은 왕복 운임 + 편도 가는 편×오는 편 조합(체류 박수 범위 안)을 섞어 총액 순으로 보여 주며, 각 구성의 예약 링크를 모두 붙인다. `summary.json`의 `best_total_jpy`(이전 검색 비교용)는 구분·날짜 구별 없는 검색 범위 전체 최저.
+- 성인 인원(사용자 결정 2026-11-30): 성인만 지원(소아·유아 미지원, 확장 대비로 필드는 `adults` 하나). `Route.adults`는 `ASKED_FIELDS`라 `[defaults]`에 넣을 수 없고, 옛 params/summary는 1명으로 본다. `make_route`도 1 이상 정수 검사(손으로 고친 params의 0 나누기 방지, 사용자 승인). 항공사 사이트를 N명으로 검색해 `fares[].price`·`baggage_fee`는 **N명 합계**로 적는다(1인 × N 계산 금지 — 남은 좌석 N석 미만 편이 섞이는 것을 막음). 운임 `adults`가 실행과 다르면 그 건만 거절, 누락은 1명 실행일 때만 허용. `calendar`·`pruned.lower_bound`는 **1인 기준**: 달력은 `views.calendar_estimates`가 렌더링 때 × N, pruned는 `ingest.normalize_pruned`가 × N 해서 summary `lower_jpy`에 저장(리포트에서 다시 곱하면 N² — 함정). 달력이 N명 합계로 보이면 ÷N, 판단 불가면 기록하지 않는다(SKILL 4-1). `target_price_jpy`는 합계와 비교, 2명 이상이면 TOP N·상세·카드에 1인 금액(합계÷N) 병기.
 
 ## 테스트
 

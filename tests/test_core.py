@@ -740,5 +740,411 @@ class SaleWatchTest(LogTestCase):
             salewatch.ingest(self.conn, make_cfg(), log_dir, NOW, fake_fx)
 
 
+class AdultsTest(LogTestCase):
+    """大人の人数: price は N 人分の合計、カレンダー・省略下限は 1 人分 × N で比べる。"""
+
+    def test_prepare_adults_validation_and_params(self):
+        p = prepare.build_params("TYO-BKK", "도쿄-방콕", ["NRT"], ["BKK"], "2027-02-06", None, "2027-02-09", False, 1,
+                                 None, "2")
+        self.assertEqual(p["adults"], 2)
+        self.assertEqual(prepare.build_params("TYO-BKK", "x", ["NRT"], ["BKK"], "2027-02-06", None, None, True, 1)["adults"], 1)
+        for bad in ("0", "-1", "abc", "1.5", "", 0, -2, 1.0, True, None):
+            with self.assertRaises(prepare.PrepareError, msg=repr(bad)):
+                prepare.build_params("TYO-BKK", "x", ["NRT"], ["BKK"], "2027-02-06", None, None, True, 1, None, bad)
+        with self.assertRaises(prepare.PrepareError):  # --set で上書きしても同じ検証
+            prepare.build_params("TYO-BKK", "x", ["NRT"], ["BKK"], "2027-02-06", None, None, True, 1,
+                                 prepare.parse_overrides(["adults=0"]), 2)
+        plan = prepare.build_plan(self.conn, make_cfg(), {**BASE_PARAMS, "adults": 3}, NOW, self.tmp)
+        saved = json.loads((pathlib.Path(plan["log_dir"]) / "params.json").read_text(encoding="utf-8"))
+        self.assertEqual((saved["adults"], plan["conditions"]["adults"]), (3, 3))
+
+    def test_cli_rejects_bad_adults_before_creating_folder(self):
+        import contextlib
+        import io
+        from unittest import mock
+        from fdf import __main__ as cli
+        root = self.tmp / "search_log"
+        depart = (datetime.now(JST).date() + timedelta(days=60)).isoformat()
+        args = ["--db", ":memory:", "prepare", "--key", "TYO-BKK", "--name", "x", "--origin", "NRT",
+                "--destination", "BKK", "--depart", depart, "--one-way", "--adults"]
+        err = io.StringIO()
+        with mock.patch.object(prepare, "LOG_ROOT", root), contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()):
+            rc = cli.main(args + ["0"])
+            self.assertFalse(root.exists())                       # 不正な人数ではフォルダを作らない
+            ok = cli.main(args + ["2"])                            # 対照: 正しい人数なら同じ場所に作られる
+        self.assertEqual(rc, 1)
+        self.assertIn("성인 인원은 1 이상의 정수", err.getvalue())
+        self.assertEqual(ok, 0)
+        made = list(root.iterdir())
+        self.assertEqual(len(made), 1)
+        self.assertEqual(json.loads((made[0] / "params.json").read_text(encoding="utf-8"))["adults"], 2)
+
+    def test_adults_in_defaults_rejected_and_old_params_default_to_one(self):
+        src = config.ROOT / "config"
+        with tempfile.TemporaryDirectory() as d:
+            for f in ("airlines.toml", "settings.toml"):
+                shutil.copy(src / f, d)
+            pathlib.Path(d, "routes.toml").write_text("[defaults]\nadults = 2\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "묻는 항목"):
+                config.load(pathlib.Path(d))
+        log_dir = self.tmp / "old"
+        log_dir.mkdir()
+        (log_dir / "params.json").write_text(json.dumps(BASE_PARAMS, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(ingest.load_route(make_cfg(), log_dir).adults, 1)
+        with self.assertRaisesRegex(ValueError, "1 이상의 정수"):
+            route_of(adults=0)
+
+    def test_fare_adults_match_mismatch_missing(self):
+        two = route_of(adults=2)
+        self.assertEqual(validate_fare(fare(adults=2), two, NOW, 14)["adults"], 2)
+        with self.assertRaisesRegex(ValidationError, "성인 1명 ≠ 이번 실행 성인 2명"):
+            validate_fare(fare(adults=1), two, NOW, 14)
+        with self.assertRaisesRegex(ValidationError, "adults 누락"):
+            validate_fare(fare(), two, NOW, 14)
+        for bad in ("2", 2.0, True):
+            with self.assertRaisesRegex(ValidationError, "adults 형식 오류"):
+                validate_fare(fare(adults=bad), two, NOW, 14)
+        one = route_of()
+        self.assertEqual(validate_fare(fare(), one, NOW, 14)["adults"], 1)  # 旧形式は 1 人実行だけ受け付ける
+        with self.assertRaisesRegex(ValidationError, "성인 2명 ≠ 이번 실행 성인 1명"):
+            validate_fare(fare(adults=2), one, NOW, 14)
+
+    def test_report_totals_per_person_and_mismatch_rejected(self):
+        fares = [fare(adults=2, price=100000, baggage_fee=16000),        # 2人分 116,000 → 1人 58,000
+                 fare(adults=1, site="JAL", price=40000),                 # 人数違い → この1件だけ拒否
+                 fare(site="NoAdults", price=30000)]                      # 人数なし(2人実行) → 拒否
+        summary, text, log_dir = self.run_once({"fares": fares}, adults=2, target_price_jpy=100000)
+        self.assertEqual((summary["fares"], summary["adults"], summary["best_total_jpy"]), (1, 2, 116000))
+        reasons = " | ".join(why for _, _, why in summary["rejected"])
+        self.assertIn("성인 1명 ≠ 이번 실행 성인 2명", reasons)
+        self.assertIn("adults 누락", reasons)
+        self.assertIn("왕복, 성인 2명,", text.split("\n## ")[0])
+        self.assertIn("| 1 | ¥116,000 (1인 ¥58,000) | 왕복 |", direct_top(text))
+        self.assertIn("**1위 ¥116,000 (1인 ¥58,000) —", direct_top(text))
+        self.assertNotIn("목표가", text)                                     # 目標価格は合計と比べる(1人分ではない)
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertIn("성인 2명", html)
+        self.assertIn("(1인 ¥58,000)", html)
+
+    def test_one_adult_report_has_no_per_person(self):
+        _, text, log_dir = self.run_once({"fares": [fare()]})
+        self.assertIn("왕복, 성인 1명,", text)
+        self.assertIn("| 1 | ¥58,000 | 왕복 |", direct_top(text))
+        self.assertNotIn("1인 ¥", text)
+        self.assertIn("성인 1명", (log_dir / "report.html").read_text(encoding="utf-8"))
+
+    def test_calendar_combos_multiplied_by_adults(self):
+        params = dict(InputDatesViewTest.PARAMS, adults=2)
+        fares = [fare(adults=2, depart_date="2027-02-11", return_date="2027-02-14", price=120000, baggage_fee=16000)]
+        calendar = [
+            {"airline": "ZG", "direction": "out", "date": "2027-02-12", "price": 70000, "currency": "JPY",
+             "source_url": "https://example.com/cal"},
+            {"airline": "ZG", "direction": "back", "date": "2027-02-15", "price": 30000, "currency": "JPY",
+             "source_url": "https://example.com/cal"},
+        ]
+        _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **params)
+        near = section(text, "✅ 직항 — 입력 날짜 최저가 TOP").split("### ✅ 직항 — 주변 날짜")[1]
+        self.assertIn("≈¥200,000 ZG", near)                       # (70,000 + 30,000) × 2
+        self.assertNotIn("≈¥100,000", near)
+        self.assertIn("●¥136,000 ZG", near)                       # 詳細確認は合計のまま
+        self.assertIn("× 성인 2명", near)
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertIn("≈¥200,000", html)
+        self.assertIn("× 성인 2명", html)
+
+    def test_pruned_lower_bound_multiplied_by_adults(self):
+        pruned = [{"airline": "VZ", "dates": "2027-02-10 / 2027-02-15", "lower_bound": 30000, "currency": "JPY",
+                   "best_total_jpy": 58000, "source_url": "https://example.com/v", "category": "direct"}]
+        summary, text, _ = self.run_once({"fares": [fare(adults=2)], "pruned": pruned}, adults=2)
+        self.assertEqual(summary["pruned"][0]["lower_jpy"], 60000)
+        sec = section(text, "달력 최저가가 비싸")
+        self.assertIn("| ¥60,000 (1인 30,000 JPY × 2명) | ¥58,000 |", sec)
+        self.assertNotIn("하한이 당시 기준보다 낮음", sec)            # 1人分 30,000 だけなら低いと誤判定される
+        # 1 人実行なら同じ下限は基準より低い
+        _, text1, _ = self.run_once({"fares": [fare()], "pruned": pruned}, now=NOW + timedelta(seconds=1))
+        self.assertIn("⚠ 하한이 당시 기준보다 낮음", section(text1, "달력 최저가가 비싸"))
+
+    def test_previous_best_only_same_adults(self):
+        self.run_once({"fares": [fare(price=60000)]})                                      # 1人 68,000
+        _, text, _ = self.run_once({"fares": [fare(adults=2, price=100000)]}, now=NOW + timedelta(seconds=1),
+                                   adults=2)                                               # 2人 108,000
+        self.assertIn("같은 조건의 이전 검색 없음", text)
+        _, text, _ = self.run_once({"fares": [fare(adults=2, price=90000)]}, now=NOW + timedelta(seconds=2),
+                                   adults=2)
+        self.assertIn("**이전 검색보다 저렴** ¥98,000 (이전 최저 ¥108,000", text)
+
+    def test_previous_best_old_summary_counts_as_one_adult(self):
+        _, _, first = self.run_once({"fares": [fare(price=60000)]})
+        sp = first / "summary.json"
+        s = json.loads(sp.read_text(encoding="utf-8"))
+        del s["adults"]                                                                    # 旧形式の summary
+        sp.write_text(json.dumps(s, ensure_ascii=False), encoding="utf-8")
+        _, text, _ = self.run_once({"fares": [fare(price=50000)]}, now=NOW + timedelta(seconds=1))
+        self.assertIn("(이전 최저 ¥68,000", text)
+        _, text2, _ = self.run_once({"fares": [fare(adults=2, price=50000)]}, now=NOW + timedelta(seconds=2), adults=2)
+        self.assertIn("같은 조건의 이전 검색 없음", text2)
+
+    def test_cli_report_regeneration_does_not_multiply_twice(self):
+        """summary の lower_jpy は ×N 済み・カレンダーは 1 人分のまま保存 → 再生成でも ×N は 1 回だけ。"""
+        import contextlib
+        import io
+        from fdf import __main__ as cli
+        params = dict(InputDatesViewTest.PARAMS, adults=2)
+        fares = [fare(adults=2, depart_date="2027-02-11", return_date="2027-02-14", price=120000, baggage_fee=16000)]
+        calendar = [
+            {"airline": "ZG", "direction": "out", "date": "2027-02-12", "price": 70000, "currency": "JPY",
+             "source_url": "https://example.com/cal"},
+            {"airline": "ZG", "direction": "back", "date": "2027-02-15", "price": 30000, "currency": "JPY",
+             "source_url": "https://example.com/cal"},
+        ]
+        pruned = [{"airline": "VZ", "dates": "2027-02-10 / 2027-02-15", "lower_bound": 30000, "currency": "JPY",
+                   "best_total_jpy": 58000, "source_url": "https://example.com/v", "category": "direct"}]
+        summary, _, log_dir = self.run_once({"fares": fares, "calendar": calendar, "pruned": pruned}, **params)
+        self.assertEqual(summary["pruned"][0]["lower_jpy"], 60000)
+        (log_dir / "report.md").unlink()
+        (log_dir / "report.html").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = cli.main(["--db", ":memory:", "report", str(log_dir)])
+        self.assertEqual(rc, 0)
+        text = (log_dir / "report.md").read_text(encoding="utf-8")
+        sec = section(text, "달력 최저가가 비싸")
+        self.assertIn("| ¥60,000 (1인 30,000 JPY × 2명) | ¥58,000 |", sec)
+        self.assertNotIn("¥120,000", sec)                         # 30,000 × 2 × 2 にならない
+        self.assertNotIn("하한이 당시 기준보다 낮음", sec)
+        near = section(text, "✅ 직항 — 입력 날짜 최저가 TOP").split("### ✅ 직항 — 주변 날짜")[1]
+        self.assertIn("≈¥200,000 ZG", near)                       # (70,000 + 30,000) × 2
+        self.assertNotIn("≈¥400,000", near)
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertIn("달력 하한 ¥60,000 (1인 30,000 JPY × 2명) ≥ 기준 ¥58,000", html)
+        self.assertIn("≈¥200,000", html)
+        self.assertNotIn("≈¥400,000", html)
+
+    def test_one_way_calendar_multiplied_and_note_in_html(self):
+        fares = [fare(adults=2, trip="one-way", return_date=None, return_segments=None, price=50000)]   # 2人 58,000
+        calendar = [{"airline": "ZG", "direction": "out", "date": "2027-02-12", "price": 30000, "currency": "JPY",
+                     "source_url": "https://example.com/cal"}]
+        _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, trip="one-way", adults=2)
+        near = section(text, "✅ 직항 — 입력 날짜 최저가 TOP").split("### ✅ 직항 — 주변 날짜")[1]
+        self.assertIn("02-12 ≈¥60,000", near)                     # 1人 30,000 × 2
+        self.assertNotIn("≈¥30,000", near)
+        self.assertIn("× 성인 2명", near)
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertNotIn("<table>", html)                         # 片道は組み合わせ表なし
+        self.assertIn("02-12 ≈¥60,000", html)
+        self.assertIn("≈ = 달력 최저가(같은 항공사, 수하물 별도일 수 있음) × 성인 2명", html)
+        # 1 人なら人数注記は付かない(≈ の説明だけ)
+        _, _, one = self.run_once({"fares": [fare(trip="one-way", return_date=None, return_segments=None)],
+                                   "calendar": calendar}, now=NOW + timedelta(seconds=1), trip="one-way")
+        html1 = (one / "report.html").read_text(encoding="utf-8")
+        self.assertIn("≈ = 달력 최저가(같은 항공사, 수하물 별도일 수 있음)</p>", html1)
+        self.assertNotIn("× 성인", html1)
+
+    def test_round_html_calendar_note_only_under_matrix(self):
+        params = dict(InputDatesViewTest.PARAMS, adults=2)
+        fares = [fare(adults=2, depart_date="2027-02-11", return_date="2027-02-14", price=120000, baggage_fee=16000)]
+        _, _, log_dir = self.run_once({"fares": fares}, **params)
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count("× 성인 2명"), 1)              # 往復は表の注記にだけ出る(重複しない)
+        self.assertNotIn("≈ = 달력 최저가(", html)
+
+    def test_make_route_rejects_string_adults(self):
+        # 文字列を数値にするのは CLI 入口(prepare.parse_adults)だけ。params.json は prepare が int で書くので
+        # make_route・validate_fare と同じく文字列 "2" は形式違反として止める(手編集・破損の検出)
+        with self.assertRaisesRegex(ValueError, "1 이상의 정수"):
+            route_of(adults="2")
+        self.assertEqual(route_of(adults=2).adults, 2)
+
+
+SALE_AIRLINES = [{"code": "ZG", "name": "ZIPAIR"}, {"code": "JL", "name": "JAL"}, {"code": "7C", "name": "Jeju Air"},
+                 {"code": "MM", "name": "Peach"}, {"code": "KE", "name": "Korean Air"}]
+
+SALE_GOLDEN_MD = """# 항공사 특가 현황 (2026-11-29)
+
+> 대상: 등록 항공사 5곳. 이번 실행(20261129-120000)에서 확인·재확인한 특가와 누적 이력입니다. 특가 조건·좌석은 수시로 바뀌므로 예약 전에 반드시 출처(항공사 공식)에서 다시 확인하세요.
+
+## 진행 중 특가
+
+| 항공사 | 특가 | 판매 종료 | 탑승 기간 | 노선(이번 노선 포함 여부) | 최저가 | 출처 |
+|---|---|---|---|---|---|---|
+| ZIPAIR(ZG) | 세일 | 2026-12-02 (D-3) ⚠️ 곧 종료 | 2027-01-10 ~ 2027-02-28 | TYO-BKK (포함) | ¥30,000 | [공식](https://e.com/s) |
+| Jeju Air(7C) | 원화 세일 | 2026-12-31 (D-32) | ? ~ ? | 전체 (미포함) | ¥12,000 | [공식](https://e.com/s) |
+| JAL(JL) | 상시 세일 | 미상 | ? ~ ? | 전체 (미확인) | - | [기타](http://e.com/jl) |
+
+## 예정 특가 (발표됨)
+
+| 항공사 | 특가 | 판매 시작 | 판매 종료 | 탑승 기간 | 노선 | 출처 |
+|---|---|---|---|---|---|---|
+| JAL(JL) | 새해 세일 | 2026-12-09 (D-10) 🔔 곧 시작 | 2026-12-20 | ? ~ ? | 전체 | [공식](https://e.com/s) |
+| Korean Air(KE) | 봄 특가 | 2027-03-01 (D-92) | 미상 | 2027-04-01 ~ ? | 전체 | [공식](https://e.com/s) |
+
+## 30일 이내 특가 가능성 (과거 이력 기반 예상 · 발표 아님)
+
+| 항공사 | 예상 | 근거(과거 특가) |
+|---|---|---|
+| TG(TG) | 예년 기준 지금이 특가 시기 | [미등록 항공사 세일 2025-11-20~2025-12-05](https://e.com/s) |
+| Peach(MM) | 2026-12-10 전후 | [연말 특가 2025-12-10~2025-12-20](https://e.com/mm) |
+
+## 항공사별 과거 특가 시기
+
+- Peach(MM): 2025-12
+- TG(TG): 2025-11
+- ZIPAIR(ZG): 2025-06
+
+## 이번 실행에서 확인 못 한 것
+
+- 조사 실패: Peach — 배너만 확인
+- 저장 거절(sale): bad — 특가 필수 항목 누락: source_url, verified_at
+"""
+
+
+class SaleReportFormatsTest(LogTestCase):
+    """特価リポート: 同じデータから report.md と report.html を作る。md は分割前の実装と同じ出力に固定する。"""
+
+    def cfg(self):
+        base = make_cfg()
+        # 件数・閾値が実設定の変更で動かないよう固定する
+        return Config(defaults=base.defaults, airlines=SALE_AIRLINES,
+                      settings={**base.settings, "sales": {"soon_end_days": 7, "soon_start_days": 30}})
+
+    @staticmethod
+    def sale(**kw):
+        s = {"sale_id": "x", "airline": "ZG", "name": "세일", "market": "JP", "source_url": "https://e.com/s",
+             "verified_at": "2026-11-29T10:00:00+09:00", "official": True}
+        s.update(kw)
+        return s
+
+    def run_sales(self, payload, now=NOW):
+        from fdf import salewatch
+        plan = salewatch.prepare(self.conn, self.cfg(), now, self.tmp / "sale")
+        log_dir = pathlib.Path(plan["log_dir"])
+        (log_dir / "results.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        summary = salewatch.ingest(self.conn, self.cfg(), log_dir, now, fake_fx)
+        return (summary, (log_dir / "report.md").read_text(encoding="utf-8"),
+                (log_dir / "report.html").read_text(encoding="utf-8"), log_dir)
+
+    def golden_payload(self):
+        s = self.sale
+        return {"sales": [
+            s(sale_id="zg-now", sale_start="2026-11-20", sale_end="2026-12-02", travel_start="2027-01-10",
+              travel_end="2027-02-28", from_price=30000, currency="JPY", covers_route=True, route_key="TYO-BKK"),
+            s(sale_id="jl-open", airline="JL", name="상시 세일", sale_start="2026-11-01", official=False,
+              source_url="http://e.com/jl"),
+            s(sale_id="7c-kr", airline="7C", name="원화 세일", market="KR", sale_start="2026-11-25",
+              sale_end="2026-12-31", from_price=100000, currency="KRW", covers_route=False),
+            s(sale_id="jl-next", airline="JL", name="새해 세일", sale_start="2026-12-09", sale_end="2026-12-20"),
+            s(sale_id="ke-far", airline="KE", name="봄 특가", sale_start="2027-03-01", travel_start="2027-04-01"),
+            s(sale_id="mm-past", airline="MM", name="연말 특가", sale_start="2025-12-10", sale_end="2025-12-20",
+              source_url="https://e.com/mm"),
+            s(sale_id="zg-past", name="여름 세일", sale_start="2025-06-01", sale_end="2025-06-05"),
+            s(sale_id="tg-past", airline="TG", name="미등록 항공사 세일", sale_start="2025-11-20", sale_end="2025-12-05"),
+            {"sale_id": "bad", "airline": "ZG", "name": "출처 없음", "market": "JP"},
+        ], "failures": [{"target": "Peach", "reason": "배너만 확인"}]}
+
+    def test_md_output_fixed(self):
+        _, md, _, _ = self.run_sales(self.golden_payload())
+        self.assertEqual(md, SALE_GOLDEN_MD)
+
+    def test_html_written_with_same_sales_and_markers(self):
+        _, md, html, _ = self.run_sales(self.golden_payload())
+        self.assertTrue(html.startswith("<!doctype html>"))
+        self.assertNotIn("<link", html)
+        self.assertNotIn("<script", html)
+        for name in ("세일", "원화 세일", "상시 세일", "새해 세일", "봄 특가", "연말 특가", "미등록 항공사 세일",
+                     "ZIPAIR(ZG)", "Peach(MM)", "TG(TG)", "배너만 확인", "저장 거절(sale): bad"):
+            self.assertIn(name, md)
+            self.assertIn(name, html)
+        for title in ("진행 중 특가", "예정 특가 (발표됨)", "30일 이내 특가 가능성 (과거 이력 기반 예상 · 발표 아님)",
+                      "항공사별 과거 특가 시기", "이번 실행에서 확인 못 한 것"):
+            self.assertIn(f"<h2>{title}</h2>", html)
+        self.assertEqual(html.count('<span class="chip snippet">⚠️ 곧 종료</span>'), 1)    # ZG D-3 だけ
+        self.assertEqual(html.count('<span class="chip page">🔔 곧 시작</span>'), 1)       # JL D-10 だけ
+        self.assertEqual(html.count('<span class="chip muted">예상(발표 아님)</span>'), 2)
+        self.assertIn('<a href="https://e.com/mm" target="_blank" rel="noopener">연말 특가 2025-12-10~2025-12-20</a>', html)
+        self.assertIn('<a href="http://e.com/jl" target="_blank" rel="noopener">기타</a>', html)
+
+    def test_html_escapes_text(self):
+        evil = '<script>alert("x")</script>'
+        _, md, html, _ = self.run_sales({
+            "sales": [self.sale(sale_id="evil", name=evil, sale_start="2026-11-20", sale_end="2026-12-20")],
+            "failures": [{"target": "<img src=x onerror=alert(1)>", "reason": "a & b"}]})
+        self.assertIn(evil, md)                                    # md は従来どおり生のまま
+        self.assertNotIn("<script", html)
+        self.assertNotIn("<img", html)
+        self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;", html)
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt; — a &amp; b", html)
+
+    def test_non_http_link_shown_as_text(self):
+        from fdf import salewatch
+        # 取り込み時の検証は http(s) 以外を拒否するが、DB に残った旧データでもリンクにしない
+        self.conn.execute(
+            "INSERT INTO sales (sale_id, route_id, airline, name, market, sale_start, sale_end, source_url, official, "
+            "status, first_seen, verified_at) VALUES ('j', '*', 'ZG', '옛 데이터', 'JP', '2026-11-20', '2026-12-20', "
+            "'javascript:alert(1)', 1, 'active', '2026-11-01T00:00:00+09:00', '2026-11-29T00:00:00+09:00')")
+        self.conn.execute(
+            "INSERT INTO sales (sale_id, route_id, airline, name, market, sale_start, sale_end, source_url, official, "
+            "status, first_seen, verified_at) VALUES ('m', '*', 'MM', '과거', 'JP', '2025-12-10', '2025-12-20', "
+            "'ftp://e.com/x', 1, 'ended', '2025-12-01T00:00:00+09:00', '2025-12-10T00:00:00+09:00')")
+        md, html = salewatch.build_reports(self.conn, self.cfg(), self.tmp / "20261129-120000", [], [], NOW)
+        self.assertIn("[공식](javascript:alert(1))", md)          # md は従来どおり
+        self.assertNotIn('href="javascript', html)
+        self.assertNotIn('href="ftp', html)
+        self.assertIn('공식 <span class="muted small">(javascript:alert(1))</span>', html)
+        self.assertIn('과거 2025-12-10~2025-12-20 <span class="muted small">(ftp://e.com/x)</span>', html)
+
+    def test_broken_bracket_url_does_not_break_report(self):
+        # 保存検証(前方一致)は通るが urlsplit が ValueError を出す URL でもレポート全体が失敗しない
+        _, md, html, log_dir = self.run_sales({"sales": [
+            self.sale(sale_id="br", name="괄호 URL", sale_start="2026-11-20", sale_end="2026-12-20",
+                      source_url="https://a]b/x")]})
+        self.assertIn("괄호 URL", md)
+        self.assertIn('<a href="https://a]b/x"', html)
+        self.assertTrue((log_dir / "summary.json").exists())
+
+    def test_href_attribute_quote_escaped(self):
+        _, _, html, _ = self.run_sales({"sales": [
+            self.sale(sale_id="q", name="따옴표", sale_start="2026-11-20", sale_end="2026-12-20",
+                      source_url='https://e.com/" onmouseover="alert(1)')]})
+        self.assertIn('href="https://e.com/&quot; onmouseover=&quot;alert(1)"', html)
+        self.assertNotIn('" onmouseover="', html)
+
+    def test_empty_db_sections(self):
+        from fdf import salewatch
+        md, html = salewatch.build_reports(self.conn, self.cfg(), self.tmp / "20261129-120000", [], [], NOW)
+        for msg in (salewatch.NO_ACTIVE, salewatch.NO_UPCOMING, salewatch.NO_PRED, salewatch.NO_HISTORY):
+            self.assertIn(msg, md)
+            self.assertIn(msg, html)
+        self.assertIn("없음.", md)
+        self.assertIn('<div class="empty">', html)
+
+    def test_cli_sale_ingest_and_sale_report_write_html(self):
+        import contextlib
+        import io
+        from unittest import mock
+        from fdf import __main__ as cli, fx, salewatch
+        db_path = self.tmp / "t.sqlite"
+        root = self.tmp / "sale_log"
+        now = datetime.now(JST)
+        payload = {"sales": [self.sale(sale_id="zg", name="CLI 세일", sale_start=(now.date() - timedelta(days=1)).isoformat(),
+                                       sale_end=(now.date() + timedelta(days=20)).isoformat(),
+                                       verified_at=now.isoformat(timespec="seconds"))]}
+        out = io.StringIO()
+        with mock.patch.object(salewatch, "SALE_LOG_ROOT", root), mock.patch.object(fx, "fetch_frankfurter", fake_fx), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["--db", str(db_path), "sale-prepare"]), 0)
+            log_dir = next(root.iterdir())
+            (log_dir / "results.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(cli.main(["--db", str(db_path), "sale-ingest", str(log_dir)]), 0)
+        self.assertIn(f"[리포트] {log_dir / 'report.html'}", out.getvalue())
+        self.assertIn("CLI 세일", (log_dir / "report.html").read_text(encoding="utf-8"))
+        (log_dir / "report.html").unlink()
+        md_before = (log_dir / "report.md").read_text(encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["--db", str(db_path), "sale-report", str(log_dir)]), 0)
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertIn("CLI 세일", html)
+        self.assertEqual((log_dir / "report.md").read_text(encoding="utf-8"), md_before)
+
+
 if __name__ == "__main__":
     unittest.main()

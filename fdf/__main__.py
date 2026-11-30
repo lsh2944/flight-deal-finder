@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--depart-end", help="출발일 범위의 끝 (생략하면 --depart 와 같음)")
     sp.add_argument("--return", dest="return_date", help="귀국일 YYYY-MM-DD (왕복)")
     sp.add_argument("--one-way", action="store_true", help="편도")
+    sp.add_argument("--adults", default="1", help="성인 인원 (1 이상 정수, 기본 1). 운임은 이 인원 합계로 기록")
     sp.add_argument("--set", action="append", default=[], help="이번 실행만 바꿀 기본 조건 key=value (TOML 표기)")
     si = sub.add_parser("ingest", help="search_log 폴더의 results.json 반영 + 리포트 생성")
     si.add_argument("log_dir")
@@ -54,7 +55,8 @@ def main(argv: list[str] | None = None) -> int:
             overrides = prepare.parse_overrides(args.set)
             params = prepare.build_params(
                 args.key.upper(), args.name, _codes(args.origin), _codes(args.destination), args.depart,
-                args.depart_end, args.return_date, args.one_way, cfg.defaults.get("flex_days", 1), overrides)
+                args.depart_end, args.return_date, args.one_way, cfg.defaults.get("flex_days", 1), overrides,
+                args.adults)
             plan = prepare.build_plan(conn, cfg, params, now)
             print(json.dumps(plan, ensure_ascii=False, indent=2))
         elif args.cmd == "ingest":
@@ -82,13 +84,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "sale-ingest":
             summary = salewatch.ingest(conn, cfg, Path(args.log_dir), now)
             print(json.dumps(summary, ensure_ascii=False, indent=2))
-            print(f"\n[리포트] {Path(args.log_dir) / 'report.md'}")
+            print(f"\n[리포트] {Path(args.log_dir) / 'report.html'}\n[리포트] {Path(args.log_dir) / 'report.md'}")
         elif args.cmd == "sale-report":
             log_dir = Path(args.log_dir)
             results = json.loads((log_dir / "results.json").read_text(encoding="utf-8"))
             summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
-            text = salewatch.build_report(conn, cfg, log_dir, results.get("failures", []), summary.get("rejected", []), now)
-            (log_dir / "report.md").write_text(text, encoding="utf-8")
+            text, html = salewatch.build_reports(conn, cfg, log_dir, results.get("failures", []),
+                                                 summary.get("rejected", []), now)
+            salewatch.write_reports(log_dir, text, html)
             print(text)
     except (prepare.PrepareError, ingest.IngestError, salewatch.SaleWatchError, KeyError, ValueError,
             FileExistsError) as e:

@@ -49,8 +49,10 @@ def _card(c: dict) -> str:
                     for s, u in c["links"])
     details = "".join(f"<li>{escape(x)}</li>" for x in c["details"])
     warns = "".join(f'<div class="warn">⚠ {escape(w)}</div>' for w in c["warnings"])
+    # 大人 2 人以上は総額の下に 1 人あたりを小さく出す
+    pp = f'<div class="muted small" style="text-align:right">{escape(c["per_person"])}</div>' if c.get("per_person") else ""
     return (f'<div class="card"><div class="top"><span class="rank">{c["rank"]}위</span>'
-            f'<span class="price">{_yen(c["total"])}</span></div>'
+            f'<span class="price">{_yen(c["total"])}</span></div>{pp}'
             f'<div><span class="chip">{escape(c["mark"])}</span>'
             f'<span class="chip {c["conf_class"]}">{escape(c["confidence"])}</span>'
             f'<span class="chip">{escape(c["kind"])}</span></div>'
@@ -58,7 +60,7 @@ def _card(c: dict) -> str:
             f'<ul>{details}</ul>{warns}<div>{links}</div></div>')
 
 
-def _matrix(m: dict) -> str:
+def _matrix(m: dict, calendar_note: str = "") -> str:
     if not m["cells"] or not m["rets"]:
         return ""  # 片道は帰国日がないので表を出さない(出発日別最安で足りる)
     vals = [v["total"] for v in m["cells"].values()]
@@ -79,10 +81,10 @@ def _matrix(m: dict) -> str:
         rows.append(f"<tr><th>{escape(d[5:])} 출발</th>{''.join(tds)}</tr>")
     return (f'<div class="scroll"><table><tr><th>출발 \\ 귀국</th>{head}</tr>{"".join(rows)}</table></div>'
             '<p class="muted small">진한 초록 = 가장 쌈 · 일반 글씨 = 상세 확인한 총액(수하물 포함) · '
-            '기울임 ≈ = 달력 최저가 합(같은 항공사, 수하물 별도일 수 있음)</p>')
+            f'기울임 ≈ = 달력 최저가 합(같은 항공사, 수하물 별도일 수 있음){escape(calendar_note)}</p>')
 
 
-def _category(cat: dict, top_n: int, flex_days: int) -> str:
+def _category(cat: dict, top_n: int, flex_days: int, calendar_note: str = "") -> str:
     out = [f'<h2>{escape(cat["label"])}</h2>',
            f'<p class="muted">입력 날짜: <b>{escape(cat["input_label"])}</b></p>',
            f'<h3>입력 날짜 최저가 TOP {top_n}</h3>']
@@ -101,12 +103,18 @@ def _category(cat: dict, top_n: int, flex_days: int) -> str:
     if cat["by_return"]:
         out.append("<li><b>귀국일별 최저</b>: " + escape(" · ".join(cat["by_return"])) + "</li>")
     out.append("</ul>")
-    out.append(_matrix(cat["matrix"]))
+    table = _matrix(cat["matrix"], calendar_note)
+    if not table:
+        # 片道は組み合わせ表(とその注記)がないので、≈ の意味と人数倍の注記を一覧の下に出す
+        out.append('<p class="muted small">≈ = 달력 최저가(같은 항공사, 수하물 별도일 수 있음)'
+                   f"{escape(calendar_note)}</p>")
+    out.append(table)
     return "".join(out)
 
 
 def render(data: dict) -> str:
-    cats = "".join(_category(c, data["top_n"], data["flex_days"]) for c in data["categories"])
+    cats = "".join(_category(c, data["top_n"], data["flex_days"], data.get("calendar_note", ""))
+                   for c in data["categories"])
     extra = []
     if data["no_total"]:
         extra.append("<h3>수하물 요금 미확인 등 (총액 비교 불가)</h3><ul class=\"list\">"

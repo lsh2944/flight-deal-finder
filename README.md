@@ -89,20 +89,21 @@ Terms can change without notice, so assessments are not fixed and are checked ag
 ## Usage
 
 1. If needed, change the default conditions that are not asked each time in `[defaults]` of `config/routes.toml` (number of stops `max_stops`, allowed connection airports `allowed_via`, baggage allowance, departure/arrival time windows `*_window`, etc.). Time windows default to any time.
-2. Open Claude Code in this folder and run `/flight-search`. It asks in turn for the origin, destination, departure date and return date (or one-way). Extra conditions added to an answer, such as "nonstop only" or "no morning departures on the return", apply to that run only.
+2. Open Claude Code in this folder and run `/flight-search`. It asks in turn for the origin, destination, departure date, return date (or one-way) and the number of adult passengers (`--adults N` for `python -m fdf prepare`, default 1; children and infants are not supported yet). Extra conditions added to an answer, such as "nonstop only" or "no morning departures on the return", apply to that run only.
+   - Each airline is searched with that number of adults, and every price is the total shown for all adults (baggage fees too). With 2 or more adults the report also shows the per-person amount (total ÷ adults). Fare-calendar prices are per person, so the report multiplies them by the number of adults before comparing them with totals.
    - Up to 6 representative departure dates are sampled from the date range; gaps are covered by the airlines' fare calendars.
    - Which airlines operate the route is re-checked by web search, but a check made for the same route within the last 30 days (`carrier_recheck_days` in `config/settings.toml`) is reused, since airlines rarely start or stop serving a route from one month to the next.
    - Each airline's fare calendar is read first. If its lowest calendar price, which is the cheapest that airline can offer on that date, is already at or above the 5th-cheapest total found for the entered dates (nonstop and via-Korea counted separately), the detailed search for that airline and date is skipped.
 3. Results are saved per run in `search_log/<datetime>_<route key>/` (`params.json` conditions, `results.json` raw results, `fares.json` normalized fares, `report.html` and `report.md` reports, `summary.json` summary). Open `report.html` in a browser for the easiest view. The report uses only prices found in that run and is split into **nonstop (✅)** and **via Korea (🔁)**. For each of the two it shows:
    - **TOP 5 for the dates you entered** (round-trip fares and pairs of one-way tickets merged, sorted by total including baggage), with detailed ticket information (flights and times, connection wait, fare type, baggage allowance, change/refund rules, how far the price was confirmed) and a booking link to the airline's official site.
    - **Nearby dates (± flexible days)**: the cheapest departure/return combinations, the cheapest price per departure date and per return date compared with your dates, and a departure × return table. Cells marked ≈ are sums of fare-calendar prices and may exclude baggage.
-   - If the same conditions were searched before, the lowest total is compared with that run.
+   - If the same conditions (including the number of adults) were searched before, the lowest total is compared with that run.
    - Searches skipped because of the calendar price are listed in their own section, separate from failed searches.
    - A malformed record in `results.json` is rejected on its own with the reason shown in the report; the rest of the run still goes through.
 4. Answering yes to the final question, which offers to show current sales as well, adds the sale status of all registered airlines. To see only sales without a fare search, run `/flight-search 특가` (the argument means "sales").
    - Ongoing sales (marked "ending soon" within 7 days of the end) and announced upcoming sales (marked "starting soon" within 30 days of the start)
    - Possible sales within 30 days: a **forecast** based on past sale history, not an actual announcement (with links to the evidence)
-   - Results are saved in `sale_log/<datetime>/`.
+   - Results are saved in `sale_log/<datetime>/` (`results.json` raw results, `report.html` and `report.md` reports with the same content, `summary.json` summary). Open `report.html` in a browser for the easiest view.
 5. Sale history, sale page URLs and exchange rates are accumulated in a local DB (`data/fdf.sqlite`, not committed to the repository) and used for "past sale periods by airline".
 
 Tests: `python -m unittest discover -s tests`

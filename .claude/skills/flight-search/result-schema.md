@@ -25,10 +25,11 @@
       "return_segments": [                // round 일 때 필수
         {"carrier": "ZG", "flight_no": "ZG52", "from": "BKK", "to": "NRT"}
       ],
-      "price": 52000,                     // 표시 통화 그대로 (전체 일정·1인 기준)
+      "price": 52000,                     // 표시 통화 그대로 (전체 일정·성인 N명 총액. 1인 금액 × N 계산 금지, 화면 합계)
+      "adults": 1,                        // 이 운임을 검색한 성인 수(N). params.json 의 adults 와 다르면 그 운임만 거절. 생략은 성인 1명 실행만 허용
       "currency": "JPY",                  // JPY | KRW | THB | USD
       "price_includes": {"checked_bag": false, "taxes": true},
-      "baggage_fee": 9000,                // 전체 일정 수하물 요금(같은 통화). 모르면 null
+      "baggage_fee": 9000,                // 전체 일정·탑승객 전원 수하물 요금 합계(같은 통화). 모르면 null
       "baggage_allowance": {"checked_pieces": 2, "checked_kg": 23, "carry_on_kg": 7},
                                           // 선택. 화면에 나온 허용량. 위탁 없음은 checked_pieces: 0. 적으면 price_includes.checked_bag 보다 우선
       "fare_brand": "Economy Special",    // 선택. 운임 등급 이름(Eco, Standard, Saver 등)
@@ -76,7 +77,8 @@
   "calendar": [
     {"airline": "ZG", "direction": "out", "date": "2027-02-10", "price": 50360, "currency": "JPY", "stops": 0,
      "taxes_included": true, "bag_included": false, "source_url": "https://www.zipair.net/ja"}
-    // 주변 날짜 비교용 운임 달력의 날짜별 최저가(편도 1방향). direction: out(가는 날) | back(오는 날), stops: 0 직항 | 1 경유.
+    // 주변 날짜 비교용 운임 달력의 날짜별 최저가(편도 1방향, 성인 1인 기준). direction: out(가는 날) | back(오는 날), stops: 0 직항 | 1 경유.
+    // 리포트는 이 1인 가격 × 성인 N명으로 운임 총액과 비교한다.
     // 리포트가 같은 항공사의 out+back 을 더해 출발×귀국 조합표(≈ 표시)를 만든다. TOP 5 에는 들어가지 않는다.
   ],
 
@@ -85,7 +87,8 @@
      "best_total_jpy": 77840, "source_url": "https://...", "note": "가는 날+오는 날 달력 최저 합", "category": "via"}
     // 달력 최저가(하한)가 그 시점 기준 총액(best_total_jpy = preview 의 input_top.<category>.skip_threshold_jpy,
     // 입력 날짜 같은 구분 5위) 이상이라 상세 검색을 생략한 항공사·날짜. category: direct(기본) | via.
-    // lower_bound 는 달력에 보인 그대로의 금액·통화(세금·수하물 제외여도 됨). 조사 실패가 아니므로 failures 에 넣지 않는다.
+    // lower_bound 는 달력 금액의 통화 그대로, 성인 1인 기준(달력이 N명 합계로 표시되면 ÷N, 판단 불가면 생략하지 말고 상세 검색). 세금·수하물 제외여도 됨. best_total_jpy 는 성인 N명 합계.
+    // 생략 판단·리포트는 lower_bound(엔화) × N 을 기준과 비교한다. 조사 실패가 아니므로 failures 에 넣지 않는다.
   ],
 
   "failures": [

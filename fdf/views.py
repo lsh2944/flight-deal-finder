@@ -73,7 +73,9 @@ def link_of(r) -> str:
 
 
 def calendar_estimates(calendar: list[dict], route, cat: str) -> dict[tuple, Cell]:
-    """同じ航空会社のカレンダー最安(往路+復路)を合計した概算。異なる航空会社は混ぜない(往復運賃の内訳は単独購入できないため)。"""
+    """同じ航空会社のカレンダー最安(往路+復路)を合計した概算。異なる航空会社は混ぜない(往復運賃の内訳は単独購入できないため)。
+
+    カレンダーは大人 1 人分の価格なので、詳細確認の総額(大人 N 人分)と比べられるよう ×N する。"""
     by_air: dict[str, dict[str, dict]] = defaultdict(lambda: {"out": {}, "back": {}})
     lo = (date.fromisoformat(route.depart_start) - timedelta(days=route.flex_days)).isoformat()
     hi = (date.fromisoformat(route.depart_end) + timedelta(days=route.flex_days)).isoformat()
@@ -93,6 +95,7 @@ def calendar_estimates(calendar: list[dict], route, cat: str) -> dict[tuple, Cel
             pairs = [((d, r), po + pb, u) for d, (po, u) in m["out"].items() for r, (pb, _) in m["back"].items()
                      if route.stay_min_nights <= _nights(d, r) <= route.stay_max_nights]
         for key, total, url in pairs:
+            total *= route.adults
             if key not in est or total < est[key].total:
                 est[key] = Cell(total, air, CALENDAR, url)
     return est

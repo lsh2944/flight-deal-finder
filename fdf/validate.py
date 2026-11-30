@@ -169,6 +169,7 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
     _finite(price, "price")
     if price <= 0:
         raise ValidationError("price 가 0 이하")
+    adults = _fare_adults(raw.get("adults"), route.adults)
 
     trip = raw["trip"]
     if trip not in ("round", "one-way"):
@@ -282,6 +283,7 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
         "segments": segments,
         "price": price,
         "currency": raw["currency"],
+        "adults": adults,
         "baggage_included": None if bag_inc is None else int(bool(bag_inc)),
         "baggage_fee": bag_fee,
         "baggage_allowance": allowance,
@@ -292,6 +294,21 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
         "booking_url": booking,
         "warnings": warnings,
     }
+
+
+def _fare_adults(v, route_adults: int) -> int:
+    """運賃を検索した大人の人数。price は N 人分の合計なので、実行の人数と違えばその運賃だけ拒否する。
+    人数の無い記録(旧形式)は実行が 1 人のときだけ 1 人として受け付ける。"""
+    if v is None:
+        if route_adults != 1:
+            raise ValidationError(f"adults 누락: 이번 실행은 성인 {route_adults}명 기준이라 "
+                                  "인원 미기재 운임은 받지 않음(성인 1명 실행만 생략 가능)")
+        return 1
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise ValidationError(f"adults 형식 오류(정수): {v!r}")
+    if v != route_adults:
+        raise ValidationError(f"운임의 인원 성인 {v}명 ≠ 이번 실행 성인 {route_adults}명")
+    return v
 
 
 def _validate_allowance(a) -> dict | None:
