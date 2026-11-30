@@ -61,9 +61,50 @@ def conditions_text(r) -> str:
     return " · ".join(items)
 
 
-def _fare_line(r) -> str:
+def _legs(r, route) -> dict[str, list[dict]]:
+    """運賃1件の区間を往路・復路に分ける(空の区間は除く)。"""
+    legs = tf.split_legs(json.loads(r["segments_json"]), r["trip"], r["direction"], route.destination)
+    return {name: legs[name] for name in ("out", "back") if legs.get(name)}
+
+
+def route_mark(r, route) -> str:
+    """直行/乗り継ぎを一目で区別できる経路マーク。乗り継ぎは区間ごとの経由地、別発券は警告を付ける。"""
+    legs = _legs(r, route)
+    vias = {name: [s["to"] for s in leg[:-1]] for name, leg in legs.items()}
+    if not any(vias.values()):
+        return "✅ 직항"
+    same_via_both = all(vias.values()) and len({tuple(v) for v in vias.values()}) == 1
+    if len(vias) == 1 or same_via_both:
+        mark = f"🔁 환승({','.join(next(v for v in vias.values() if v))})"
+    else:
+        label = {"out": "가는 편", "back": "오는 편"}
+        mark = "🔁 환승(" + " / ".join(f"{label[n]} {','.join(v) if v else '직항'}" for n, v in vias.items()) + ")"
+    if r.get("self_transfer"):
+        mark += " ⚠ 별도 발권"
+    return mark
+
+
+def _wait(arrive: str | None, depart: str | None) -> str:
+    """同じ空港での乗り継ぎ待ち時間(両方とも現地時刻)。分からなければ「미확인」。"""
+    try:
+        minutes = int((datetime.fromisoformat(depart) - datetime.fromisoformat(arrive)).total_seconds() // 60)
+    except (TypeError, ValueError):
+        return "미확인"
+    if minutes < 0:
+        return "미확인"
+    h, m = divmod(minutes, 60)
+    return (f"{h}시간" if h else "") + (f"{m}분" if m or not h else "")
+
+
+def _segment_text(s) -> str:
+    if not s.get("depart") and not s.get("arrive"):
+        return f"{s['from']}→{s['to']} 시각 미확인"
+    return f"{s['from']} {_hm(s.get('depart'))}→{s['to']} {_hm(s.get('arrive'))}"
+
+
+def _fare_line(r, route) -> str:
     warns = json.loads(r["warnings"] or "[]")
-    route_desc = "직항" if r["stops"] == 0 else f"경유({r['via']})"
+    route_desc = route_mark(r, route)
     dates = r["depart_date"] + (f" ~ {r['return_date']}" if r["return_date"] else "")
     if r["trip"] == "one-way":
         dates += " (편도·" + ("가는 편" if r["direction"] == "out" else "오는 편") + ")"
@@ -113,6 +154,7 @@ def describe(rank_no: int, c: Candidate, route) -> dict:
     return {
         "rank": rank_no, "total_jpy": c.total, "kind": c.kind, "final": c.final,
         "flights": " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts),
+        "path": " + ".join(route_mark(p, route) for p in c.parts),
         "schedule": " / ".join(_schedule(p, route) for p in c.parts),
         "conditions": " / ".join(conditions_text(p) for p in c.parts),
         "sources": [p["source_url"] for p in c.parts],
@@ -145,20 +187,26 @@ def _hm(value: str | None) -> str:
 
 
 def _schedule(r, route) -> str:
-    legs = tf.split_legs(json.loads(r["segments_json"]), r["trip"], r["direction"], route.destination)
+    """直行は出発→到着、乗り継ぎは区間ごとの時刻と経由地での待ち時間を並べる。"""
     out = []
     dates = {"out": r["depart_date"], "back": r["return_date"] if r["trip"] == "round" else r["depart_date"]}
-    for name in ("out", "back"):
-        if legs.get(name):
-            dep, arr = tf.leg_times(legs[name])
-            label = "가는 편" if name == "out" else "오는 편"
+    for name, leg in _legs(r, route).items():
+        label = "가는 편" if name == "out" else "오는 편"
+        if len(leg) == 1:
+            dep, arr = tf.leg_times(leg)
             out.append(f"{label} {dates[name][5:]} {_hm(dep)}→{_hm(arr)}")
+            continue
+        parts = [_segment_text(leg[0])]
+        for a, b in zip(leg, leg[1:]):
+            parts.append(f"{a['to']} 대기 {_wait(a.get('arrive'), b.get('depart'))}")
+            parts.append(_segment_text(b))
+        out.append(f"{label} {dates[name][5:]} " + " · ".join(parts))
     return " / ".join(out)
 
 
 def _cand_line(rank: int, c: Candidate, route) -> str:
     flights = " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts)
-    paths = " + ".join("직항" if p["stops"] == 0 else f"경유({p['via']})" for p in c.parts)
+    paths = " + ".join(route_mark(p, route) for p in c.parts)
     sched = " / ".join(_schedule(p, route) for p in c.parts)
     links = " + ".join(f"[{p['site']}]({p['source_url']})" for p in c.parts)
     warns: list[str] = []
@@ -268,7 +316,7 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
         L.append("## 수하물 요금 미확인 등 (총액 비교 불가)")
         L.append("")
         L.append(FARE_HEADER)
-        L.extend(_fare_line(r) for r in no_total[: rep["top_n"]])
+        L.extend(_fare_line(r, route) for r in no_total[: rep["top_n"]])
         L.append("")
 
     # 販売国別の価格差(同一便のみ)

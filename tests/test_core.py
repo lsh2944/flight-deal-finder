@@ -271,6 +271,41 @@ class ReportTest(LogTestCase):
         self.assertIn("경유 최저: ¥30,000", text)
         self.assertIn("직항 최저: ¥53,000", text)
 
+    def test_route_marks_and_connection_schedule(self):
+        fares = [
+            fare(),  # 直行 58000
+            fare(site="Jeju Air",
+                 segments=[seg("7C", "7C1", "NRT", "ICN", "2027-02-10T09:00", "2027-02-10T11:30"),
+                           seg("7C", "7C2", "ICN", "BKK", "2027-02-10T14:00", "2027-02-10T18:00")],
+                 return_segments=[seg("7C", "7C3", "BKK", "ICN"), seg("7C", "7C4", "ICN", "NRT")],
+                 price=30000, baggage_fee=5000),
+            fare(site="Mix", self_transfer=True, segments=[seg("ZG", "ZG1", "NRT", "ICN"), seg("7C", "7C2", "ICN", "BKK")],
+                 price=40000, baggage_fee=5000),
+        ]
+        _, text, _ = self.run_once({"fares": fares})
+        top = text.split("## 최저가 TOP")[1].split("##")[0]
+        self.assertIn("| ✅ 직항 |", top)
+        self.assertIn("| 🔁 환승(ICN) |", top)
+        self.assertIn("가는 편 02-10 NRT 09:00→ICN 11:30 · ICN 대기 2시간30분 · ICN 14:00→BKK 18:00", top)
+        self.assertIn("오는 편 02-15 BKK→ICN 시각 미확인 · ICN 대기 미확인 · ICN→NRT 시각 미확인", top)
+        self.assertIn("🔁 환승(가는 편 ICN / 오는 편 직항) ⚠ 별도 발권", top)
+
+    def test_preview_has_route_mark(self):
+        cfg = make_cfg()
+        plan = prepare.build_plan(self.conn, cfg, dict(BASE_PARAMS), NOW, self.tmp)
+        log_dir = pathlib.Path(plan["log_dir"])
+        (log_dir / "results.json").write_text(json.dumps({"fares": [fare()]}), encoding="utf-8")
+        out = ingest.preview(self.conn, cfg, log_dir, NOW, fake_fx)
+        self.assertEqual(out["top"][0]["path"], "✅ 직항")
+
+    def test_wait_text(self):
+        from fdf import report
+        self.assertEqual(report._wait("2027-02-10T23:30", "2027-02-11T01:00"), "1시간30분")
+        self.assertEqual(report._wait("2027-02-10T10:00", "2027-02-10T12:00"), "2시간")
+        self.assertEqual(report._wait("2027-02-10T10:00", "2027-02-10T10:45"), "45분")
+        self.assertEqual(report._wait("2027-02-10T12:00", "2027-02-10T10:00"), "미확인")
+        self.assertEqual(report._wait(None, "2027-02-10T10:00"), "미확인")
+
     def test_one_way_combos_ranked_with_round(self):
         fares = [
             fare(),  # 往復 58000
