@@ -22,3 +22,6 @@ soon_start_days = 30             # 판매 시작(발표·예상)까지 이 일�
 # 무료·키 없는 환율 API (Frankfurter v2, 중앙은행 공시 환율 기반)
 api_url = "https://api.frankfurter.dev/v2/rates"
 currencies = ["KRW", "THB", "USD"]
+
+[search]
+carrier_recheck_days = 30        # 같은 노선키에서 운항 항공사를 웹검색으로 확인한 지 이 일수 이내면 재확인 생략(사용자 결정 2026-11-30)

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import expire, fx, report, sales
 from .config import Config, make_route
-from .validate import ValidationError, iso_jst, validate_fare
+from .validate import ValidationError, as_items, failures_of, iso_jst, validate_fare, validate_pruned
 
 
 class IngestError(Exception):
@@ -24,6 +24,14 @@ def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _read_results(log_dir: Path) -> dict:
+    """results.json を読む。最上位がオブジェクトでなければ summary を作る前に止める(直して再実行できる)。"""
+    payload = _read_json(log_dir / "results.json")
+    if not isinstance(payload, dict):
+        raise IngestError(f"results.json 최상위가 객체가 아님: {type(payload).__name__}")
+    return payload
+
+
 def load_route(cfg: Config, log_dir: Path):
     params = _read_json(log_dir / "params.json")
     params.pop("return_date_base", None)
@@ -34,14 +42,18 @@ def normalize_fares(payload: dict, route, now: datetime, snippet_max_age_days: i
                     reject) -> tuple[list[dict], int]:
     """運賃を検証・円換算・総額計算して並べる(DB にもファイルにも書かない)。(運賃リスト, 重複数) を返す。"""
     fares: list[dict] = []
-    seen: set[tuple] = set()
+    seen: dict[tuple, int] = {}
     duplicates = 0
-    for i, raw in enumerate(payload.get("fares", [])):
-        ref = f"#{i + 1} {raw.get('site', '?')} {raw.get('depart_date', '')}"
+    for i, raw in enumerate(as_items(payload, "fares", reject)):
+        ref = f"#{i + 1} {raw.get('site', '?')} {raw.get('depart_date', '')}" if isinstance(raw, dict) else f"#{i + 1}"
         try:
             f = validate_fare(raw, route, now, snippet_max_age_days)
         except ValidationError as e:
             reject("fare", ref, str(e))
+            continue
+        except (TypeError, AttributeError, KeyError, ValueError) as e:
+            # 想定外の形でも1件の拒否にとどめ、実行全体を止めない
+            reject("fare", ref, f"형식 오류({type(e).__name__}): {e}")
             continue
         warnings = f.pop("warnings")
         f["price_jpy"], f["fx_date"] = to_jpy(f["price"], f["currency"])
@@ -58,16 +70,71 @@ def normalize_fares(payload: dict, route, now: datetime, snippet_max_age_days: i
             total = None
         key = (f["market"], f["site"], f["trip"], f["direction"], f["depart_date"], f["return_date"],
                f["flight_nos"], f["price"], f["currency"], f["fare_brand"])
-        if key in seen:
-            duplicates += 1
-            continue
-        seen.add(key)
         f["segments_json"] = json.dumps(f.pop("segments"), ensure_ascii=False)
         f["total_jpy"] = total
         f["warnings"] = json.dumps(warnings, ensure_ascii=False)
+        if key in seen:
+            # 同じ便・価格の重複: 先着ではなく確認段階が高い記録(同じなら後の観測)を残す
+            duplicates += 1
+            idx = seen[key]
+            kept = fares[idx]
+            better = _observation_rank(f) > _observation_rank(kept)
+            winner, loser = (f, kept) if better else (kept, f)
+            if winner.get("baggage_allowance") != loser.get("baggage_allowance"):
+                w = json.loads(winner["warnings"])
+                note = "같은 편·가격의 다른 기록과 수하물 허용량이 다름"
+                if note not in w:
+                    w.append(note)
+                winner["warnings"] = json.dumps(w, ensure_ascii=False)
+            winner["id"] = idx
+            fares[idx] = winner
+            continue
+        seen[key] = len(fares)
         f["id"] = len(fares)
         fares.append(f)
     return fares, duplicates
+
+
+_CONFIDENCE_ORDER = {"snippet": 0, "page": 1, "final": 2}
+
+
+def _observation_rank(f: dict) -> tuple:
+    return (_CONFIDENCE_ORDER.get(f["confidence"], -1), f["observed_at"])
+
+
+def carrier_check_of(payload: dict, reject) -> list[str] | None:
+    """運航航空会社の確認記録。確認した(checked: true)なら出典 URL 一覧、していなければ None。"""
+    cc = payload.get("carrier_check")
+    if cc is None:
+        return None
+    if not isinstance(cc, dict) or not isinstance(cc.get("checked"), bool):
+        reject("carrier_check", "?", f"carrier_check 형식 오류(checked 는 true/false): {cc!r}")
+        return None
+    if not cc["checked"]:
+        return None
+    urls = cc.get("source_urls") or []
+    if not isinstance(urls, list) or not all(isinstance(u, str) and u.startswith(("http://", "https://")) for u in urls):
+        reject("carrier_check", "?", f"source_urls 는 URL 배열이어야 합니다: {urls!r}")
+        return None
+    if not urls:
+        reject("carrier_check", "?", "운항 항공사 확인 출처(source_urls)가 없음 → 확인한 것으로 기록하지 않음")
+        return None
+    return urls
+
+
+def normalize_pruned(payload: dict, to_jpy, reject) -> list[dict]:
+    """下限による省略記録を検証・円換算する。不正な項目だけ拒否し、実行は止めない。"""
+    out = []
+    for raw in as_items(payload, "pruned", reject):
+        ref = str(raw.get("airline", "?")) if isinstance(raw, dict) else "?"
+        try:
+            p = validate_pruned(raw)
+        except (ValidationError, TypeError, AttributeError, KeyError, ValueError) as e:
+            reject("생략 기록", ref, str(e))
+            continue
+        p["lower_jpy"], _ = to_jpy(p["lower_bound"], p["currency"])
+        out.append(p)
+    return out
 
 
 def preview(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
@@ -75,7 +142,7 @@ def preview(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     """results.json を検証して仮の TOP N と最終確認対象を返す。DB のセール・ファイルは変更しない(為替キャッシュのみ)。"""
     log_dir = Path(log_dir)
     route = load_route(cfg, log_dir)
-    payload = _read_json(log_dir / "results.json")
+    payload = _read_results(log_dir)
     rejected: list[tuple[str, str, str]] = []
     to_jpy, fx_notes = sales.make_converter(conn, cfg, now.date(), fx_fetcher)
     fares, duplicates = normalize_fares(payload, route, now, cfg.settings["retention"]["snippet_max_age_days"],
@@ -96,7 +163,7 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     if (log_dir / "summary.json").exists():
         raise IngestError(f"이미 반영된 실행입니다: {log_dir.name} (중복 반영 방지)")
     route = load_route(cfg, log_dir)
-    payload = _read_json(log_dir / "results.json")
+    payload = _read_results(log_dir)
     ret = cfg.settings["retention"]
     today = now.date()
     rejected: list[tuple[str, str, str]] = []
@@ -110,20 +177,25 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     # 運賃(この実行フォルダにだけ保存)
     fares, duplicates = normalize_fares(payload, route, now, ret["snippet_max_age_days"], to_jpy, reject)
 
-    failures = [{"target": str(x.get("target", "?")), "reason": str(x.get("reason", "?"))}
-                for x in payload.get("failures", [])]
+    pruned = normalize_pruned(payload, to_jpy, reject)
+    carrier_sources = carrier_check_of(payload, reject)
+
+    failures = failures_of(payload, reject)
     expired = expire.run(conn, ret, today, now)
 
     (log_dir / "fares.json").write_text(json.dumps(fares, ensure_ascii=False, indent=2), encoding="utf-8")
-    text, best = report.build_from_log(conn, cfg, route, log_dir, fares, failures, rejected, now, log_root)
+    text, best = report.build_from_log(conn, cfg, route, log_dir, fares, failures, rejected, now, log_root, pruned)
     (log_dir / "report.md").write_text(text, encoding="utf-8")
     summary = {
         "log_dir": log_dir.name, "key": route.key, "ingested_at": iso_jst(now),
         "depart_start": route.depart_start, "depart_end": route.depart_end, "trip": route.trip,
         "stay_nights": [route.stay_min_nights, route.stay_max_nights],
         "fares": len(fares), "duplicates": duplicates, "sales": n_sales, "rechecks": n_rechecks,
-        "rejected": rejected, "failures": len(failures), "fx_notes": fx_notes, "expire": expired,
+        "rejected": rejected, "failures": len(failures), "pruned": pruned, "fx_notes": fx_notes, "expire": expired,
         "best_total_jpy": best,
+        # 運航航空会社をこの実行でウェブ検索確認したか(次回 prepare が再利用期限の判定に使う)
+        "carriers_checked_at": iso_jst(now) if carrier_sources is not None else None,
+        "carrier_check_sources": carrier_sources or [],
     }
     (log_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     return summary

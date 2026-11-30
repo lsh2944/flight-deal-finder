@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             results = json.loads((log_dir / "results.json").read_text(encoding="utf-8"))
             summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
             text, _ = report.build_from_log(conn, cfg, route, log_dir, fares, results.get("failures", []),
-                                            summary.get("rejected", []), now)
+                                            summary.get("rejected", []), now, pruned=summary.get("pruned", []))
             (log_dir / "report.md").write_text(text, encoding="utf-8")
             print(text)
         elif args.cmd == "expire":

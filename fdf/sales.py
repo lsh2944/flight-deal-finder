@@ -7,7 +7,7 @@ from typing import Callable
 
 from . import expire, fx
 from .config import KEY_RE, Config
-from .validate import ValidationError, iso_jst, parse_dt, validate_sale
+from .validate import ValidationError, as_items, iso_jst, parse_dt, validate_sale
 
 ALL_ROUTES = "*"  # 路線に依らない(航空会社全体の)セール
 
@@ -33,7 +33,10 @@ def apply_sales(conn: sqlite3.Connection, payload: dict, default_route: str, now
     """sales / sale_rechecks / sources を DB に反映し、(保存したセール数, 再確認数) を返す。"""
     today = now.date()
     n_sales = 0
-    for raw in payload.get("sales", []):
+    for raw in as_items(payload, "sales", reject):
+        if not isinstance(raw, dict):
+            reject("sale", "?", f"특가 항목이 객체가 아님: {raw!r}")
+            continue
         ref = str(raw.get("sale_id") or raw.get("name") or "?")
         route_key = raw.get("route_key") or default_route
         if route_key != ALL_ROUTES and not KEY_RE.match(str(route_key)):
@@ -43,6 +46,12 @@ def apply_sales(conn: sqlite3.Connection, payload: dict, default_route: str, now
             s = validate_sale(raw, today)
         except ValidationError as e:
             reject("sale", ref, str(e))
+            continue
+        except (TypeError, AttributeError, KeyError, ValueError) as e:
+            reject("sale", ref, f"형식 오류({type(e).__name__}): {e}")
+            continue
+        if not all(isinstance(s[k], str) for k in ("sale_id", "airline", "name")):
+            reject("sale", ref, "sale_id·airline·name 은 문자열이어야 합니다")
             continue
         s["from_price_jpy"], _ = to_jpy(s["from_price"], s["currency"])
         existing = conn.execute("SELECT first_seen FROM sales WHERE sale_id=?", (s["sale_id"],)).fetchone()
@@ -57,14 +66,17 @@ def apply_sales(conn: sqlite3.Connection, payload: dict, default_route: str, now
         n_sales += 1
 
     n_rechecks = 0
-    for rc in payload.get("sale_rechecks", []):
+    for rc in as_items(payload, "sale_rechecks", reject):
+        if not isinstance(rc, dict) or not isinstance(rc.get("sale_id"), str):
+            reject("recheck", "?", f"재확인 항목 형식 오류: {rc!r}")
+            continue
         sid = rc.get("sale_id")
         if not conn.execute("SELECT 1 FROM sales WHERE sale_id=?", (sid,)).fetchone():
             reject("recheck", str(sid), "DB 에 없는 sale_id")
             continue
         try:
             checked = parse_dt(rc.get("checked_at"), "checked_at")
-        except ValidationError as e:
+        except (ValidationError, TypeError, ValueError) as e:
             reject("recheck", str(sid), str(e))
             continue
         result = rc.get("result")
@@ -80,9 +92,13 @@ def apply_sales(conn: sqlite3.Connection, payload: dict, default_route: str, now
             continue
         n_rechecks += 1
 
-    for src in payload.get("sources", []):
+    for src in as_items(payload, "sources", reject):
+        if not isinstance(src, dict):
+            reject("source", "?", f"출처 항목이 객체가 아님: {src!r}")
+            continue
         url = src.get("url")
-        if not (isinstance(url, str) and url.startswith(("http://", "https://")) and src.get("airline")):
+        if not (isinstance(url, str) and url.startswith(("http://", "https://")) and isinstance(src.get("airline"), str)
+                and src.get("airline")):
             reject("source", str(url), "url 또는 airline 누락")
             continue
         if src.get("ok", True):
@@ -90,7 +106,7 @@ def apply_sales(conn: sqlite3.Connection, payload: dict, default_route: str, now
                 """INSERT INTO sources(url, airline, market, kind, last_ok_at, fail_count) VALUES (?,?,?,?,?,0)
                    ON CONFLICT(url) DO UPDATE SET last_ok_at=excluded.last_ok_at, fail_count=0,
                    airline=excluded.airline, market=excluded.market, kind=excluded.kind""",
-                (url, src["airline"], src.get("market", "OTHER"), src.get("kind", "sale_page"), iso_jst(now)))
+                (url, src["airline"], str(src.get("market", "OTHER")), str(src.get("kind", "sale_page")), iso_jst(now)))
         else:
             conn.execute("UPDATE sources SET fail_count = fail_count + 1 WHERE url=?", (url,))
     conn.commit()

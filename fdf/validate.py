@@ -1,6 +1,7 @@
 """Claude が書いた結果 JSON の検証と正規化。条件に合わないものは理由付きで拒否する。"""
 from __future__ import annotations
 
+import math
 from datetime import date, datetime, timedelta, timezone
 
 from .config import Route
@@ -49,6 +50,51 @@ def _require(d: dict, keys: list[str], kind: str) -> None:
         raise ValidationError(f"{kind} 필수 항목 누락: {', '.join(missing)}")
 
 
+def as_items(payload, key: str, reject) -> list:
+    """payload[key] をリストとして返す。payload やリストの形が違えば理由付きで拒否し空にする(実行は止めない)。"""
+    if not isinstance(payload, dict):
+        reject("results", key, "results.json 최상위가 객체가 아님")
+        return []
+    v = payload.get(key)
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        reject("results", key, f"{key} 는 배열이어야 합니다: {type(v).__name__}")
+        return []
+    return v
+
+
+def failures_of(payload, reject) -> list[dict]:
+    """調査失敗の一覧。オブジェクトでない項目は拒否する。"""
+    out = []
+    for x in as_items(payload, "failures", reject):
+        if isinstance(x, dict):
+            out.append({"target": str(x.get("target", "?")), "reason": str(x.get("reason", "?"))})
+        else:
+            reject("failure", "?", f"조사 실패 항목이 객체가 아님: {x!r}")
+    return out
+
+
+def _finite(v: float, field: str) -> float:
+    if not math.isfinite(v):
+        raise ValidationError(f"{field} 가 유한한 수가 아님: {v!r}")
+    return v
+
+
+def _check_segments_shape(segs, label: str) -> None:
+    """区間リストの形(オブジェクトの配列、主要項目は文字列)だけを先に確かめる。"""
+    if segs is None:
+        return
+    if not isinstance(segs, list):
+        raise ValidationError(f"{label} 는 배열이어야 합니다")
+    for i, s in enumerate(segs):
+        if not isinstance(s, dict):
+            raise ValidationError(f"{label} {i + 1}번째 구간이 객체가 아님: {s!r}")
+        for k in ("carrier", "from", "to", "flight_no", "depart", "arrive"):
+            if s.get(k) is not None and not isinstance(s[k], str):
+                raise ValidationError(f"{label} {i + 1}번째 구간 {k} 형식 오류: {s[k]!r}")
+
+
 def _check_url(url: str) -> None:
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
         raise ValidationError(f"source_url 이 URL 이 아님: {url!r}")
@@ -92,8 +138,12 @@ def _check_leg(segs, start_set: list[str], end_set: list[str], route: Route, lab
 
 def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: int) -> dict:
     warnings: list[str] = []
+    if not isinstance(raw, dict):
+        raise ValidationError(f"운임 항목이 객체가 아님: {raw!r}")
     _require(raw, ["market", "site", "site_type", "source_url", "observed_at", "confidence",
                    "trip", "depart_date", "segments", "price", "currency"], "운임")
+    _check_segments_shape(raw["segments"], "segments")
+    _check_segments_shape(raw.get("return_segments"), "return_segments")
     if raw["market"] not in MARKETS:
         raise ValidationError(f"market 값 오류: {raw['market']}")
     if raw["site_type"] not in SITE_TYPES:
@@ -116,6 +166,7 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
         price = float(raw["price"])
     except (TypeError, ValueError):
         raise ValidationError(f"price 형식 오류: {raw['price']!r}")
+    _finite(price, "price")
     if price <= 0:
         raise ValidationError("price 가 0 이하")
 
@@ -169,6 +220,8 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
         warnings.append("직접 환승: 지연 시 보상 없음·수하물 재위탁 필요 가능")
 
     includes = raw.get("price_includes") or {}
+    if not isinstance(includes, dict):
+        raise ValidationError(f"price_includes 는 객체여야 합니다: {includes!r}")
     bag_inc = includes.get("checked_bag")
     allowance = _validate_allowance(raw.get("baggage_allowance"))
     if allowance is not None:
@@ -193,6 +246,7 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
             bag_fee = float(bag_fee)
         except (TypeError, ValueError):
             raise ValidationError(f"baggage_fee 형식 오류: {bag_fee!r}")
+        _finite(bag_fee, "baggage_fee")
         if bag_fee < 0:
             raise ValidationError("baggage_fee 가 음수")
     if includes.get("taxes") is False:
@@ -253,13 +307,18 @@ def _validate_allowance(a) -> dict | None:
             num = float(v)
         except (TypeError, ValueError):
             raise ValidationError(f"baggage_allowance.{k} 형식 오류: {v!r}")
+        _finite(num, f"baggage_allowance.{k}")
         if num < 0:
             raise ValidationError(f"baggage_allowance.{k} 가 음수")
+        if k == "checked_pieces" and num != int(num):
+            raise ValidationError(f"baggage_allowance.checked_pieces 는 정수여야 합니다: {v!r}")
         out[k] = int(num) if k == "checked_pieces" else num
     return out
 
 
 def validate_sale(raw: dict, today: date) -> dict:
+    if not isinstance(raw, dict):
+        raise ValidationError(f"특가 항목이 객체가 아님: {raw!r}")
     _require(raw, ["sale_id", "airline", "name", "market", "source_url", "verified_at"], "특가")
     if raw["market"] not in MARKETS:
         raise ValidationError(f"market 값 오류: {raw['market']}")
@@ -285,7 +344,10 @@ def validate_sale(raw: dict, today: date) -> dict:
     price = raw.get("from_price")
     currency = raw.get("currency")
     if price is not None:
-        price = float(price)
+        try:
+            price = _finite(float(price), "from_price")
+        except (TypeError, ValueError):
+            raise ValidationError(f"from_price 형식 오류: {price!r}")
         if price <= 0:
             raise ValidationError("from_price 가 0 이하")
         if currency not in CURRENCIES:
@@ -307,4 +369,36 @@ def validate_sale(raw: dict, today: date) -> dict:
         "official": int(bool(raw.get("official", False))),
         "status": status,
         "verified_at": iso_jst(verified),
+    }
+
+
+def _positive_number(value, field: str) -> float:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{field} 형식 오류: {value!r}")
+    if not math.isfinite(v) or v <= 0:
+        raise ValidationError(f"{field} 가 양수가 아님: {value!r}")
+    return v
+
+
+def validate_pruned(raw: dict) -> dict:
+    """運賃カレンダーの最安(下限)が既に見つけた1位総額以上だったため詳細検索を省略した記録。"""
+    if not isinstance(raw, dict):
+        raise ValidationError(f"생략 기록 형식 오류: {raw!r}")
+    _require(raw, ["airline", "dates", "lower_bound", "currency", "best_total_jpy", "source_url"], "생략 기록")
+    for key in ("airline", "dates"):
+        if not isinstance(raw[key], str):
+            raise ValidationError(f"{key} 형식 오류: {raw[key]!r}")
+    if raw["currency"] not in CURRENCIES:
+        raise ValidationError(f"지원하지 않는 통화: {raw['currency']}")
+    _check_url(raw["source_url"])
+    return {
+        "airline": raw["airline"],
+        "dates": raw["dates"],
+        "lower_bound": _positive_number(raw["lower_bound"], "lower_bound"),
+        "currency": raw["currency"],
+        "best_total_jpy": _positive_number(raw["best_total_jpy"], "best_total_jpy"),
+        "source_url": raw["source_url"],
+        "note": str(raw.get("note") or ""),
     }

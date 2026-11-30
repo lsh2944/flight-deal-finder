@@ -239,7 +239,7 @@ def previous_best(log_root: Path, current_dir: Path, route) -> tuple[float, str]
 
 def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, current: list[dict],
                    failures: list[dict], rejected: list, now: datetime,
-                   log_root: Path | None = None) -> tuple[str, float | None]:
+                   log_root: Path | None = None, pruned: list[dict] | None = None) -> tuple[str, float | None]:
     """この実行で見つけた運賃だけでレポートを作る(過去の運賃は混ぜない)。"""
     rep = cfg.settings["report"]
     today = now.date().isoformat()
@@ -384,6 +384,30 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     else:
         L.append("기록된 과거 특가가 없습니다.")
     L.append("")
+
+    # 下限による省略(調査失敗とは分けて表示する)
+    if pruned:
+        final_best = top[0].total if top else None
+        L.append("## 달력 최저가가 1위보다 비싸 상세 검색을 생략한 것")
+        L.append("")
+        L.append("달력 최저가(수하물·세금 제외일 수 있음)는 그 항공사·날짜에서 낼 수 있는 가장 싼 가격이므로, "
+                 "이 값이 이미 찾은 1위 총액 이상이면 상세 검색해도 1위가 될 수 없습니다.")
+        L.append("")
+        L.append("| 항공사 | 날짜 | 달력 최저가(하한) | 생략 당시 1위 총액 | 출처 | 비고 |")
+        L.append("|---|---|---|---|---|---|")
+        for p in pruned:
+            orig = "" if p["currency"] == "JPY" else f" ({p['lower_bound']:,.0f} {p['currency']})"
+            notes = [p["note"]] if p.get("note") else []
+            lower = p.get("lower_jpy")
+            if lower is None:
+                notes.append("⚠ 엔화 환산 불가 — 생략 근거 확인 불가")
+            elif lower < p["best_total_jpy"]:
+                notes.append("⚠ 하한이 당시 1위보다 낮음 — 생략 근거 부족")
+            elif final_best is not None and lower < final_best:
+                notes.append(f"⚠ 최종 1위 {yen(final_best)}보다 낮음 — 다시 검색했어야 함")
+            L.append(f"| {p['airline']} | {p['dates']} | {yen(lower)}{orig} | {yen(p['best_total_jpy'])} | "
+                     f"[링크]({p['source_url']}) | {'; '.join(notes)} |")
+        L.append("")
 
     # この実行の失敗・拒否(黙って欠落させない)
     L.append("## 이번 실행에서 확인 못 한 것")

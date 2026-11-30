@@ -58,11 +58,40 @@ def parse_overrides(items: list[str]) -> dict:
 def sample_dates(start: date, end: date, flex_days: int, max_points: int = 6) -> list[str]:
     """期間内の代表日を均等に選ぶ(全日検索は量が多すぎるため)。各代表日の前後 flex_days も検索対象。"""
     span = (end - start).days
-    step = max(1, span // max(1, max_points - 1), flex_days * 2 + 1)
+    # 切り上げで間隔を決め、代表日が max_points を超えないようにする(切り捨てだと短い期間で全日になる)
+    step = max(1, -(-span // max(1, max_points - 1)), flex_days * 2 + 1)
     days = [start + timedelta(days=d) for d in range(0, span + 1, step)]
     if days[-1] != end and len(days) < max_points:
         days.append(end)
     return [d.isoformat() for d in days]
+
+
+def last_carrier_check(log_root: Path, key: str) -> tuple[str, str] | None:
+    """同じ路線キーで運航航空会社をウェブ検索で確認した最新の実行 (確認日時, フォルダ名)。search_log の summary から求める。"""
+    best = None
+    if not log_root.exists():
+        return None
+    for d in log_root.iterdir():
+        sp = d / "summary.json"
+        if not sp.is_file():
+            continue
+        try:
+            s = json.loads(sp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        at = s.get("carriers_checked_at") if isinstance(s, dict) else None
+        if isinstance(at, str) and s.get("key") == key and (best is None or at > best[0]):
+            best = (at, d.name)
+    return best
+
+
+def carrier_check_plan(log_root: Path, key: str, today: date, max_age_days: int, airlines_missing: bool) -> dict:
+    """運航航空会社の再確認が必要か。航空会社の就航・撤退は月単位では稀なので、同じ路線で max_age_days 以内の確認は再利用する。"""
+    last = last_carrier_check(log_root, key)
+    last_date = date.fromisoformat(last[0][:10]) if last else None
+    needed = airlines_missing or last_date is None or (today - last_date).days > max_age_days
+    return {"needed": needed, "last_checked": last_date.isoformat() if last_date else None,
+            "last_log": last[1] if last else None, "max_age_days": max_age_days}
 
 
 def _terms_stale(checked: str | None, today: date) -> bool:
@@ -98,6 +127,8 @@ def build_plan(conn: sqlite3.Connection, cfg: Config, params: dict, now: datetim
     if route.max_stops == 0:
         airlines = [a for a in airlines if a.get("role") != "via_kr"]
 
+    carrier_check = carrier_check_plan(log_root, route.key, today, cfg.settings["search"]["carrier_recheck_days"],
+                                       not airlines)
     log_dir = log_root / f"{now.strftime('%Y%m%d-%H%M%S')}_{route.key}"
     log_dir.mkdir(parents=True, exist_ok=False)
     saved = route.to_dict()
@@ -114,6 +145,7 @@ def build_plan(conn: sqlite3.Connection, cfg: Config, params: dict, now: datetim
         "airlines": [{k: a.get(k) for k in ("code", "name", "type", "role", "note", "browser_access") if a.get(k)}
                      for a in airlines],
         "airlines_missing": not airlines,
+        "carrier_check": carrier_check,
         # 約款上問題のない航空会社だけをブラウザでの日付検索対象にする
         "browser_targets": [
             {"code": a["code"], "name": a["name"], "role": a.get("role"), "terms_url": a.get("terms_url"),

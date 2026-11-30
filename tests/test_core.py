@@ -306,6 +306,30 @@ class ReportTest(LogTestCase):
         self.assertEqual(report._wait("2027-02-10T12:00", "2027-02-10T10:00"), "미확인")
         self.assertEqual(report._wait(None, "2027-02-10T10:00"), "미확인")
 
+    def test_pruned_section(self):
+        pruned = [
+            {"airline": "Eastar Jet", "dates": "2027-02-10 / 2027-02-15", "lower_bound": 600000, "currency": "KRW",
+             "best_total_jpy": 58000, "source_url": "https://example.com/cal"},          # 72000 ≥ 58000
+            {"airline": "Peach", "dates": "2027-02-10", "lower_bound": 50000, "currency": "JPY",
+             "best_total_jpy": 58000, "source_url": "https://example.com/p"},            # 下限 < 1位
+            {"airline": "Bad", "dates": "2027-02-10", "lower_bound": "abc", "currency": "JPY",
+             "best_total_jpy": 58000, "source_url": "https://example.com/b"},            # 形式誤り
+        ]
+        summary, text, log_dir = self.run_once({"fares": [fare()], "pruned": pruned})
+        sec = text.split("## 달력 최저가가 1위보다 비싸")[1].split("\n## ")[0]
+        self.assertIn("| Eastar Jet | 2027-02-10 / 2027-02-15 | ¥72,000 (600,000 KRW) | ¥58,000 |", sec)
+        self.assertIn("⚠ 하한이 당시 1위보다 낮음", sec)
+        self.assertNotIn("Bad", sec)
+        self.assertIn("저장 거절(생략 기록): Bad — lower_bound 형식 오류", text)
+        self.assertEqual(len(summary["pruned"]), 2)
+        self.assertNotIn("조사 실패: Eastar", text)
+
+    def test_pruned_lower_than_final_best_flagged(self):
+        pruned = [{"airline": "ZG", "dates": "2027-02-10", "lower_bound": 55000, "currency": "JPY",
+                   "best_total_jpy": 50000, "source_url": "https://example.com/z"}]  # 当時の1位50000, 最終1位58000
+        _, text, _ = self.run_once({"fares": [fare()], "pruned": pruned})
+        self.assertIn("⚠ 최종 1위 ¥58,000보다 낮음 — 다시 검색했어야 함", text)
+
     def test_one_way_combos_ranked_with_round(self):
         fares = [
             fare(),  # 往復 58000
@@ -350,6 +374,102 @@ class TimeFilterTest(LogTestCase):
     def test_bad_window_rejected(self):
         with self.assertRaisesRegex(ValueError, "HH:MM"):
             route_of(out_depart_window=["25:00", "23:00"])
+
+
+class MalformedInputTest(LogTestCase):
+    def test_bad_items_rejected_run_continues(self):
+        payload = {
+            "fares": [
+                fare(),                                                    # 正常
+                "not an object",                                           # 項目が文字列
+                fare(segments=["NRT-BKK"]),                                # 区間が文字列
+                fare(price_includes=["taxes"]),                            # price_includes が配列
+                fare(price="inf"),                                         # 無限大
+                fare(baggage_allowance={"checked_pieces": 1.5}),           # 個数が小数
+            ],
+            "sales": ["bad", {"sale_id": "s1", "airline": "ZG", "name": "x", "market": "JP",
+                              "source_url": "https://e.com/s", "verified_at": "2026-11-29T10:00:00+09:00",
+                              "sale_start": "2026-11-20", "from_price": "abc", "currency": "JPY"}],
+            "sale_rechecks": [["x"]],
+            "sources": ["bad"],
+            "failures": ["bad", {"target": "T", "reason": "R"}],
+        }
+        summary, text, _ = self.run_once(payload)
+        self.assertEqual(summary["fares"], 1)
+        reasons = " | ".join(f"{k}:{why}" for k, _, why in summary["rejected"])
+        for needle in ("운임 항목이 객체가 아님", "구간이 객체가 아님", "price_includes 는 객체", "유한한 수가 아님",
+                       "정수여야", "특가 항목이 객체가 아님", "from_price 형식 오류", "재확인 항목 형식 오류",
+                       "출처 항목이 객체가 아님", "조사 실패 항목이 객체가 아님"):
+            self.assertIn(needle, reasons)
+        self.assertIn("조사 실패: T — R", text)
+
+    def test_fares_not_a_list(self):
+        summary, _, _ = self.run_once({"fares": {"a": 1}})
+        self.assertEqual(summary["fares"], 0)
+        self.assertIn("배열이어야", summary["rejected"][0][2])
+
+    def test_top_level_not_object(self):
+        cfg = make_cfg()
+        plan = prepare.build_plan(self.conn, cfg, dict(BASE_PARAMS), NOW, self.tmp)
+        log_dir = pathlib.Path(plan["log_dir"])
+        (log_dir / "results.json").write_text("[]", encoding="utf-8")
+        with self.assertRaisesRegex(ingest.IngestError, "최상위가 객체가 아님"):
+            ingest.ingest(self.conn, cfg, log_dir, NOW, fake_fx, self.tmp)
+        self.assertFalse((log_dir / "summary.json").exists())
+
+    def test_duplicate_keeps_higher_confidence(self):
+        fares = [fare(confidence="page", baggage_allowance={"checked_kg": 20}),
+                 fare(confidence="final", observed_at="2026-11-29T11:30:00+09:00")]
+        summary, _, log_dir = self.run_once({"fares": fares})
+        saved = json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["duplicates"], 1)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["confidence"], "final")
+        self.assertIn("수하물 허용량이 다름", saved[0]["warnings"])
+
+
+class CarrierCheckTest(LogTestCase):
+    CHECK = {"carrier_check": {"checked": True, "source_urls": ["https://example.com/routes"]}}
+
+    def plan(self, now):
+        return prepare.build_plan(self.conn, make_cfg(), dict(BASE_PARAMS), now, self.tmp)["carrier_check"]
+
+    def test_reuse_within_30_days(self):
+        self.assertTrue(self.plan(NOW - timedelta(seconds=5))["needed"])  # 初回は確認が必要
+        summary, _, _ = self.run_once({"fares": [fare()], **self.CHECK})
+        self.assertIsNotNone(summary["carriers_checked_at"])
+        later = self.plan(NOW + timedelta(days=30))
+        self.assertFalse(later["needed"])
+        self.assertEqual(later["last_checked"], "2026-11-29")
+        self.assertTrue(self.plan(NOW + timedelta(days=31))["needed"])  # 31日後は再確認
+
+    def test_run_without_check_does_not_count(self):
+        self.run_once({"fares": [fare()]})
+        self.assertTrue(self.plan(NOW + timedelta(days=1))["needed"])
+
+    def test_other_route_does_not_count(self):
+        self.run_once({"fares": [fare()], **self.CHECK})
+        plan = prepare.build_plan(self.conn, make_cfg(), {**BASE_PARAMS, "key": "TYO-SEL", "destination": ["ICN"]},
+                                  NOW + timedelta(seconds=5), self.tmp)
+        self.assertTrue(plan["carrier_check"]["needed"])
+
+    def test_check_without_sources_rejected(self):
+        summary, _, _ = self.run_once({"fares": [fare()], "carrier_check": {"checked": True}})
+        self.assertIsNone(summary["carriers_checked_at"])
+        self.assertTrue(any(k == "carrier_check" for k, _, _ in summary["rejected"]))
+
+
+class SampleDatesTest(unittest.TestCase):
+    def test_bound_and_endpoints(self):
+        from datetime import date
+        d = date(2027, 2, 1)
+        for span, flex in [(9, 0), (30, 0), (30, 3), (2, 0), (60, 1)]:
+            days = prepare.sample_dates(d, d + timedelta(days=span), flex)
+            self.assertLessEqual(len(days), 6, (span, flex))
+            self.assertEqual(days[0], d.isoformat())
+            self.assertEqual(days[-1], (d + timedelta(days=span)).isoformat())
+        self.assertEqual(len(prepare.sample_dates(d, d + timedelta(days=9), 0)), 6)
+        self.assertEqual(prepare.sample_dates(d, d, 3), [d.isoformat()])
 
 
 class ExpireTest(LogTestCase):

@@ -68,6 +68,17 @@
     // kind: sale_page | fare_calendar | press.  ok:false 면 실패 횟수 +1
   ],
 
+  "carrier_check": {"checked": true, "source_urls": ["https://..."]},
+  // 이번 실행에서 운항 항공사를 웹검색으로 확인했으면 checked:true + 출처 URL(1개 이상 필수).
+  // prepare 의 carrier_check.needed 가 false 여서 확인을 생략했으면 이 항목을 넣지 않는다.
+
+  "pruned": [
+    {"airline": "Eastar Jet", "dates": "2027-02-06 / 2027-02-09", "lower_bound": 410800, "currency": "KRW",
+     "best_total_jpy": 77840, "source_url": "https://...", "note": "가는 날+오는 날 달력 최저 합"}
+    // 달력 최저가(하한)가 그 시점 1위 총액(best_total_jpy, preview 기준) 이상이라 상세 검색을 생략한 항공사·날짜.
+    // lower_bound 는 달력에 보인 그대로의 금액·통화(세금·수하물 제외여도 됨). 조사 실패가 아니므로 failures 에 넣지 않는다.
+  ],
+
   "failures": [
     {"target": "Thai VietJet 한국어 사이트", "reason": "페이지가 열리지 않음"}
   ]

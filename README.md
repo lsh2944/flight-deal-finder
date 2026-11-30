@@ -89,7 +89,12 @@ Terms can change without notice, so assessments are not fixed and are checked ag
 
 1. If needed, change the default conditions that are not asked each time in `[defaults]` of `config/routes.toml` (number of stops `max_stops`, allowed connection airports `allowed_via`, baggage allowance, departure/arrival time windows `*_window`, etc.). Time windows default to any time.
 2. Open Claude Code in this folder and run `/flight-search`. It asks in turn for the origin, destination, departure date and return date (or one-way). Extra conditions added to an answer, such as "nonstop only" or "no morning departures on the return", apply to that run only.
+   - Up to 6 representative departure dates are sampled from the date range; gaps are covered by the airlines' fare calendars.
+   - Which airlines operate the route is re-checked by web search, but a check made for the same route within the last 30 days (`carrier_recheck_days` in `config/settings.toml`) is reused, since airlines rarely start or stop serving a route from one month to the next.
+   - Each airline's fare calendar is read first. If its lowest calendar price, which is the cheapest that airline can offer on that date, is already at or above the best total found so far, the detailed search for that airline and date is skipped.
 3. Results are saved per run in `search_log/<datetime>_<route key>/` (`params.json` conditions, `results.json` raw results, `fares.json` normalized fares, `report.md` report, `summary.json` summary). The report uses only prices found in that run. The "Lowest fares TOP 5" at the top merges round-trip fares and pairs of one-way tickets, sorted by total price, with source links for every component, and marks each option as nonstop (✅) or connecting (🔁, with segment times and connection wait). If the same conditions were searched before, it compares against that run's lowest price.
+   - Searches skipped because of the calendar price are listed in their own section, separate from failed searches.
+   - A malformed record in `results.json` is rejected on its own with the reason shown in the report; the rest of the run still goes through.
 4. Answering yes to the final question, which offers to show current sales as well, adds the sale status of all registered airlines. To see only sales without a fare search, run `/flight-search 특가` (the argument means "sales").
    - Ongoing sales (marked "ending soon" within 7 days of the end) and announced upcoming sales (marked "starting soon" within 30 days of the start)
    - Possible sales within 30 days: a **forecast** based on past sale history, not an actual announcement (with links to the evidence)
@@ -98,4 +103,4 @@ Terms can change without notice, so assessments are not fixed and are checked ag
 
 Tests: `python -m unittest discover -s tests`
 
-For the detailed structure and site-specific search tips, see [`CLAUDE.md`](CLAUDE.md); for the search method, see [`docs/search-method.md`](docs/search-method.md). These documents are written in Korean.
+For the detailed structure, see [`CLAUDE.md`](CLAUDE.md); for the search method, see [`docs/search-method.md`](docs/search-method.md); for the step-by-step browser search order per airline, see [`.claude/skills/flight-search/airline-recipes.md`](.claude/skills/flight-search/airline-recipes.md). These documents are written in Korean.

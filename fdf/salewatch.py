@@ -12,7 +12,7 @@ from pathlib import Path
 from . import expire, sales
 from .config import ROOT, Config
 from .report import yen
-from .validate import iso_jst
+from .validate import failures_of, iso_jst
 
 SALE_LOG_ROOT = ROOT / "sale_log"
 
@@ -194,6 +194,8 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime, 
     if not rp.exists():
         raise SaleWatchError(f"파일이 없습니다: {rp}")
     payload = json.loads(rp.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise SaleWatchError(f"results.json 최상위가 객체가 아님: {type(payload).__name__}")
     if payload.get("fares"):
         raise SaleWatchError("특가 확인 모드의 results.json 에는 fares 를 넣지 않습니다")
     rejected: list[tuple[str, str, str]] = []
@@ -201,8 +203,7 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime, 
     n_sales, n_rechecks = sales.apply_sales(conn, payload, sales.ALL_ROUTES, now, to_jpy,
                                             lambda k, r, why: rejected.append((k, r, why)))
     expired = expire.run(conn, cfg.settings["retention"], now.date(), now)
-    failures = [{"target": str(x.get("target", "?")), "reason": str(x.get("reason", "?"))}
-                for x in payload.get("failures", [])]
+    failures = failures_of(payload, lambda k, r, why: rejected.append((k, r, why)))
     (log_dir / "report.md").write_text(build_report(conn, cfg, log_dir, failures, rejected, now), encoding="utf-8")
     summary = {"log_dir": log_dir.name, "mode": "sales", "ingested_at": iso_jst(now), "sales": n_sales,
                "rechecks": n_rechecks, "rejected": rejected, "failures": len(failures), "fx_notes": fx_notes,
