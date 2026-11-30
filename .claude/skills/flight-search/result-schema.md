@@ -35,6 +35,7 @@
       "change_fee": 10000,                // 선택. 변경 수수료(숫자=엔, 0=무료) 또는 문자열("차액만", "불가")
       "refund": "불가",                    // 선택. 환불 수수료(숫자) 또는 문자열("불가", "바우처")
       "self_transfer": false,             // 서로 다른 항공권을 직접 이어 타는 조합이면 true
+      "booking_url": "https://...",       // 선택: 날짜·노선이 들어간 예약 URL(그 검색 결과가 열리는 것을 확인한 경우만, 개인정보 없음). 없으면 source_url 이 예약 링크
       "sale_id": "zg-2026-12-sale"        // 특가 운임이면 sales 의 sale_id, 아니면 null
     }
   ],
@@ -72,10 +73,18 @@
   // 이번 실행에서 운항 항공사를 웹검색으로 확인했으면 checked:true + 출처 URL(1개 이상 필수).
   // prepare 의 carrier_check.needed 가 false 여서 확인을 생략했으면 이 항목을 넣지 않는다.
 
+  "calendar": [
+    {"airline": "ZG", "direction": "out", "date": "2027-02-10", "price": 50360, "currency": "JPY", "stops": 0,
+     "taxes_included": true, "bag_included": false, "source_url": "https://www.zipair.net/ja"}
+    // 주변 날짜 비교용 운임 달력의 날짜별 최저가(편도 1방향). direction: out(가는 날) | back(오는 날), stops: 0 직항 | 1 경유.
+    // 리포트가 같은 항공사의 out+back 을 더해 출발×귀국 조합표(≈ 표시)를 만든다. TOP 5 에는 들어가지 않는다.
+  ],
+
   "pruned": [
     {"airline": "Eastar Jet", "dates": "2027-02-06 / 2027-02-09", "lower_bound": 410800, "currency": "KRW",
-     "best_total_jpy": 77840, "source_url": "https://...", "note": "가는 날+오는 날 달력 최저 합"}
-    // 달력 최저가(하한)가 그 시점 1위 총액(best_total_jpy, preview 기준) 이상이라 상세 검색을 생략한 항공사·날짜.
+     "best_total_jpy": 77840, "source_url": "https://...", "note": "가는 날+오는 날 달력 최저 합", "category": "via"}
+    // 달력 최저가(하한)가 그 시점 기준 총액(best_total_jpy = preview 의 input_top.<category>.skip_threshold_jpy,
+    // 입력 날짜 같은 구분 5위) 이상이라 상세 검색을 생략한 항공사·날짜. category: direct(기본) | via.
     // lower_bound 는 달력에 보인 그대로의 금액·통화(세금·수하물 제외여도 됨). 조사 실패가 아니므로 failures 에 넣지 않는다.
   ],
 

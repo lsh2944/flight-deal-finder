@@ -10,8 +10,10 @@ from datetime import datetime
 from pathlib import Path
 
 from . import expire, fx, report, sales
+from . import views as vw
 from .config import Config, make_route
-from .validate import ValidationError, as_items, failures_of, iso_jst, validate_fare, validate_pruned
+from .validate import (ValidationError, as_items, failures_of, iso_jst, validate_calendar, validate_fare,
+                       validate_pruned)
 
 
 class IngestError(Exception):
@@ -102,6 +104,21 @@ def _observation_rank(f: dict) -> tuple:
     return (_CONFIDENCE_ORDER.get(f["confidence"], -1), f["observed_at"])
 
 
+def normalize_calendar(payload: dict, to_jpy, reject) -> list[dict]:
+    """運賃カレンダーの日別最安を検証・円換算する(周辺日程の比較用)。不正な項目だけ拒否する。"""
+    out = []
+    for raw in as_items(payload, "calendar", reject):
+        ref = f"{raw.get('airline', '?')} {raw.get('date', '')}" if isinstance(raw, dict) else "?"
+        try:
+            e = validate_calendar(raw)
+        except (ValidationError, TypeError, AttributeError, KeyError, ValueError) as ex:
+            reject("달력", ref, str(ex))
+            continue
+        e["price_jpy"], _ = to_jpy(e["price"], e["currency"])
+        out.append(e)
+    return out
+
+
 def carrier_check_of(payload: dict, reject) -> list[str] | None:
     """運航航空会社の確認記録。確認した(checked: true)なら出典 URL 一覧、していなければ None。"""
     cc = payload.get("carrier_check")
@@ -148,10 +165,17 @@ def preview(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     fares, duplicates = normalize_fares(payload, route, now, cfg.settings["retention"]["snippet_max_age_days"],
                                         to_jpy, lambda k, r, why: rejected.append((k, r, why)))
     rep = cfg.settings["report"]
-    top = report.rank(fares, route)[: rep["top_n"]]
+    passing = report.rank(fares, route)
+    top = passing[: rep["top_n"]]
     targets = [c for c in top if not c.final][: rep["verify_top_n"]]
+    views = vw.build(passing, [], route, log_dir, rep["top_n"])
     return {
         "top": [report.describe(i + 1, c, route) for i, c in enumerate(top)],
+        # 入力日程の区分別 TOP N(5位の総額 = カレンダー下限で詳細検索を省略する基準。5件未満なら省略しない)
+        "input_top": {cat: {"label": v["label"], "count": len(v["top"]),
+                            "skip_threshold_jpy": v["top"][-1].total if len(v["top"]) >= rep["top_n"] else None,
+                            "items": [report.describe(i + 1, c, route) for i, c in enumerate(v["top"])]}
+                      for cat, v in views.items()},
         "verify_targets": [report.describe(top.index(c) + 1, c, route) for c in targets],
         "rejected": rejected, "duplicates": duplicates, "fx_notes": fx_notes,
     }
@@ -178,20 +202,23 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     fares, duplicates = normalize_fares(payload, route, now, ret["snippet_max_age_days"], to_jpy, reject)
 
     pruned = normalize_pruned(payload, to_jpy, reject)
+    calendar = normalize_calendar(payload, to_jpy, reject)
     carrier_sources = carrier_check_of(payload, reject)
 
     failures = failures_of(payload, reject)
     expired = expire.run(conn, ret, today, now)
 
     (log_dir / "fares.json").write_text(json.dumps(fares, ensure_ascii=False, indent=2), encoding="utf-8")
-    text, best = report.build_from_log(conn, cfg, route, log_dir, fares, failures, rejected, now, log_root, pruned)
+    text, best, html = report.build_from_log(conn, cfg, route, log_dir, fares, failures, rejected, now, log_root,
+                                             pruned, calendar)
     (log_dir / "report.md").write_text(text, encoding="utf-8")
+    (log_dir / "report.html").write_text(html, encoding="utf-8")
     summary = {
         "log_dir": log_dir.name, "key": route.key, "ingested_at": iso_jst(now),
         "depart_start": route.depart_start, "depart_end": route.depart_end, "trip": route.trip,
         "stay_nights": [route.stay_min_nights, route.stay_max_nights],
         "fares": len(fares), "duplicates": duplicates, "sales": n_sales, "rechecks": n_rechecks,
-        "rejected": rejected, "failures": len(failures), "pruned": pruned, "fx_notes": fx_notes, "expire": expired,
+        "rejected": rejected, "failures": len(failures), "pruned": pruned, "calendar": calendar, "fx_notes": fx_notes, "expire": expired,
         "best_total_jpy": best,
         # 運航航空会社をこの実行でウェブ検索確認したか(次回 prepare が再利用期限の判定に使う)
         "carriers_checked_at": iso_jst(now) if carrier_sources is not None else None,

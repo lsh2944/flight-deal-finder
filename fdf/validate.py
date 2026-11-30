@@ -95,9 +95,9 @@ def _check_segments_shape(segs, label: str) -> None:
                 raise ValidationError(f"{label} {i + 1}번째 구간 {k} 형식 오류: {s[k]!r}")
 
 
-def _check_url(url: str) -> None:
+def _check_url(url: str, field: str = "source_url") -> None:
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
-        raise ValidationError(f"source_url 이 URL 이 아님: {url!r}")
+        raise ValidationError(f"{field} 이 URL 이 아님: {url!r}")
 
 
 def _check_leg(segs, start_set: list[str], end_set: list[str], route: Route, label: str, warnings: list[str]) -> tuple[int, list[str]]:
@@ -233,6 +233,9 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
         kg = allowance.get("checked_kg")
         if has_checked and kg is not None and route.baggage_kg and kg < route.baggage_kg:
             warnings.append(f"위탁 수하물 허용량 {kg:g}kg < 기준 {route.baggage_kg}kg")
+    booking = raw.get("booking_url")
+    if booking is not None:
+        _check_url(booking, "booking_url")  # 予約リンク(日付入りでも可、個人情報は含めない)
     for key in ("change_fee", "refund"):
         v = raw.get(key)
         if v is not None and not isinstance(v, (str, int, float)):
@@ -286,6 +289,7 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
         "change_fee": raw.get("change_fee"),
         "refund": raw.get("refund"),
         "sale_id": raw.get("sale_id") or None,
+        "booking_url": booking,
         "warnings": warnings,
     }
 
@@ -383,7 +387,7 @@ def _positive_number(value, field: str) -> float:
 
 
 def validate_pruned(raw: dict) -> dict:
-    """運賃カレンダーの最安(下限)が既に見つけた1位総額以上だったため詳細検索を省略した記録。"""
+    """運賃カレンダーの最安(下限)が入力日程の同じ区分の TOP N 最下位の総額以上だったため詳細検索を省略した記録。"""
     if not isinstance(raw, dict):
         raise ValidationError(f"생략 기록 형식 오류: {raw!r}")
     _require(raw, ["airline", "dates", "lower_bound", "currency", "best_total_jpy", "source_url"], "생략 기록")
@@ -401,4 +405,42 @@ def validate_pruned(raw: dict) -> dict:
         "best_total_jpy": _positive_number(raw["best_total_jpy"], "best_total_jpy"),
         "source_url": raw["source_url"],
         "note": str(raw.get("note") or ""),
+        "category": _category(raw.get("category")),
+    }
+
+
+def _category(v) -> str:
+    """省略記録の区分: direct(直行) / via(韓国経由)。無い記録は旧基準(区分なし 1位)なので None のまま残す。"""
+    if v in (None, ""):
+        return None
+    if v not in ("direct", "via"):
+        raise ValidationError(f"category 는 direct/via: {v!r}")
+    return v
+
+
+def validate_calendar(raw: dict) -> dict:
+    """運賃カレンダーの日別最安(片道1方向)。周辺日程の比較だけに使い、TOP N には入れない。"""
+    if not isinstance(raw, dict):
+        raise ValidationError(f"달력 항목이 객체가 아님: {raw!r}")
+    _require(raw, ["airline", "direction", "date", "price", "currency", "source_url"], "달력")
+    if not isinstance(raw["airline"], str):
+        raise ValidationError(f"airline 형식 오류: {raw['airline']!r}")
+    if raw["direction"] not in ("out", "back"):
+        raise ValidationError(f"direction 은 out/back: {raw['direction']!r}")
+    d = parse_date(raw["date"], "date")
+    if raw["currency"] not in CURRENCIES:
+        raise ValidationError(f"지원하지 않는 통화: {raw['currency']}")
+    _check_url(raw["source_url"])
+    stops = raw.get("stops", 0)
+    if stops not in (0, 1) or isinstance(stops, bool):
+        raise ValidationError(f"stops 는 0(직항) 또는 1(경유): {stops!r}")
+    booking = raw.get("booking_url")
+    if booking is not None:
+        _check_url(booking, "booking_url")
+    return {
+        "airline": raw["airline"], "direction": raw["direction"], "date": d.isoformat(),
+        "price": _positive_number(raw["price"], "price"), "currency": raw["currency"], "stops": stops,
+        "taxes_included": raw.get("taxes_included") if isinstance(raw.get("taxes_included"), bool) else None,
+        "bag_included": raw.get("bag_included") if isinstance(raw.get("bag_included"), bool) else None,
+        "source_url": raw["source_url"], "booking_url": booking,
     }

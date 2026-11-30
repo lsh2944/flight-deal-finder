@@ -31,12 +31,15 @@ def build_params(key: str, name: str, origin: list[str], destination: list[str],
     else:
         if not return_date:
             raise PrepareError("왕복은 귀국일이 필요합니다(편도면 --one-way)")
-        nights = (date.fromisoformat(return_date) - date.fromisoformat(params["depart_end"])).days
+        ret = date.fromisoformat(return_date)
+        nights = (ret - date.fromisoformat(params["depart_end"])).days
         if nights < 0:
             raise PrepareError("귀국일이 출발일보다 앞섭니다")
+        # 出発日が範囲なら、最初の出発日から入力帰国日までの泊数も含める(以前は最後の出発日だけ基準で早い出発が拒否された)
+        longest = (ret - date.fromisoformat(params["depart_start"])).days
         params["trip"] = "round"
         params.setdefault("stay_min_nights", max(0, nights - flex))
-        params.setdefault("stay_max_nights", nights + flex)
+        params.setdefault("stay_max_nights", longest + flex)
         params["return_date_base"] = return_date
     return params
 
