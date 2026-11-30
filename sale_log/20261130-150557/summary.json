@@ -1,0 +1,22 @@
+{
+  "log_dir": "20261130-150557",
+  "mode": "sales",
+  "ingested_at": "2026-11-30T15:15:40+09:00",
+  "sales": 8,
+  "rechecks": 0,
+  "rejected": [],
+  "failures": 11,
+  "fx_notes": [
+    "환율 API 실패: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1000)>",
+    "KRW: 사용할 수 있는 환율 없음 → 엔화 환산 불가",
+    "THB: 사용할 수 있는 환율 없음 → 엔화 환산 불가",
+    "USD: 사용할 수 있는 환율 없음 → 엔화 환산 불가"
+  ],
+  "expire": {
+    "sales_ended": 0,
+    "sales_started": 0,
+    "sales_deleted_unverified": 0,
+    "sales_deleted_old": 0,
+    "sources_deleted": 0
+  }
+}

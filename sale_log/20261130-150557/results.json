@@ -1,0 +1,100 @@
+{
+  "run_started_at": "2026-11-30T15:05:57+09:00",
+
+  "sales": [
+    {
+      "sale_id": "JL-2026-11-blackfriday", "airline": "JL",
+      "name": "JALunLun 블랙프라이데이 2026 해외 항공권 타임세일(노선별 탑승 기간 상이)",
+      "market": "JP", "sale_start": "2026-11-18", "sale_end": "2026-11-30",
+      "travel_start": "2026-11-18", "travel_end": "2027-09-30",
+      "route_key": "*", "covers_route": null, "from_price": null, "currency": null,
+      "source_url": "https://www.jal.co.jp/jp/ja/inter/special/sale/se-asia/", "official": true,
+      "verified_at": "2026-11-30T15:06:00+09:00"
+    },
+    {
+      "sale_id": "JL-2026-11-blackfriday-kul", "airline": "JL",
+      "name": "JALunLun 블랙프라이데이 2026 해외 항공권 타임세일 — 도쿄-쿠알라룸푸르 이코노미(Special O-02)",
+      "market": "JP", "sale_start": "2026-11-18", "sale_end": "2026-11-30",
+      "travel_start": "2027-01-06", "travel_end": "2027-07-31",
+      "route_key": "TYO-KUL", "covers_route": true, "from_price": 119400, "currency": "JPY",
+      "source_url": "https://www.jal.co.jp/jp/ja/inter/special/sale/se-asia/", "official": true,
+      "verified_at": "2026-11-30T15:06:00+09:00"
+    },
+    {
+      "sale_id": "NH-2026-11-intl-timesale", "airline": "NH",
+      "name": "ANA 국제선 타임세일(노선별 탑승 기간·제외 기간 상이)",
+      "market": "JP", "sale_start": "2026-11-25", "sale_end": "2026-11-30",
+      "travel_start": "2026-12-01", "travel_end": "2027-08-31",
+      "route_key": "*", "covers_route": null, "from_price": null, "currency": null,
+      "source_url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/", "official": true,
+      "verified_at": "2026-11-30T15:08:00+09:00"
+    },
+    {
+      "sale_id": "NH-2026-11-intl-timesale-kul", "airline": "NH",
+      "name": "ANA 국제선 타임세일 — 도쿄-쿠알라룸푸르 이코노미(Economy Light, 변경·환불 불가, 제외 2027-04-28~30)",
+      "market": "JP", "sale_start": "2026-11-25", "sale_end": "2026-11-30",
+      "travel_start": "2027-01-01", "travel_end": "2027-07-31",
+      "route_key": "TYO-KUL", "covers_route": true, "from_price": 90000, "currency": "JPY",
+      "source_url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/", "official": true,
+      "verified_at": "2026-11-30T15:08:00+09:00"
+    },
+    {
+      "sale_id": "KE-2026-11-winter-europe", "airline": "KE",
+      "name": "대한항공(일본 사이트) 기간 한정 겨울 유럽행 운임",
+      "market": "JP", "sale_start": "2026-11-16", "sale_end": "2026-12-08",
+      "travel_start": null, "travel_end": null,
+      "route_key": "*", "covers_route": false, "from_price": null, "currency": null,
+      "source_url": "https://www.koreanair.com/contents/promotion/list", "official": true,
+      "verified_at": "2026-11-30T15:08:00+09:00"
+    },
+    {
+      "sale_id": "KE-2026-11-america", "airline": "KE",
+      "name": "대한항공(일본 사이트) 미국행 운임 프로모션",
+      "market": "JP", "sale_start": "2026-11-04", "sale_end": "2026-11-30",
+      "travel_start": null, "travel_end": null,
+      "route_key": "*", "covers_route": false, "from_price": null, "currency": null,
+      "source_url": "https://www.koreanair.com/contents/promotion/list", "official": true,
+      "verified_at": "2026-11-30T15:08:00+09:00"
+    },
+    {
+      "sale_id": "TW-2026-11-blackfriday", "airline": "TW",
+      "name": "트리니티항공 국제선 블랙프라이데이 프로모션(동남아·호주·미주·유럽, 할인 코드 방식)",
+      "market": "KR", "sale_start": "2026-11-16", "sale_end": "2026-11-30",
+      "travel_start": "2027-02-01", "travel_end": "2027-10-30",
+      "route_key": "*", "covers_route": null, "from_price": null, "currency": null,
+      "source_url": "https://kbmaeil.com/article/20261116500211", "official": false,
+      "verified_at": "2026-11-30T15:00:00+09:00"
+    },
+    {
+      "sale_id": "XJ-2025-12-24th", "airline": "XJ",
+      "name": "AirAsia 24주년 전 노선 할인(Thai AirAsia X 포함 명시)",
+      "market": "JP", "sale_start": "2025-12-01", "sale_end": "2025-12-07",
+      "travel_start": "2026-01-06", "travel_end": "2026-11-30",
+      "route_key": "*", "covers_route": null, "from_price": null, "currency": null,
+      "source_url": "https://www.traicy.com/posts/20251201357676/", "official": false,
+      "verified_at": "2026-11-30T15:00:00+09:00"
+    }
+  ],
+
+  "sale_rechecks": [],
+
+  "sources": [
+    {"url": "https://www.jal.co.jp/jp/ja/inter/special/sale/se-asia/", "airline": "JL", "market": "JP", "kind": "sale_page", "ok": true},
+    {"url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/", "airline": "NH", "market": "JP", "kind": "sale_page", "ok": true},
+    {"url": "https://www.koreanair.com/contents/promotion/list", "airline": "KE", "market": "JP", "kind": "sale_page", "ok": true}
+  ],
+
+  "failures": [
+    {"target": "ZIPAIR", "reason": "홈 배너 'BLACK FRIDAY SALE!'만 확인. 배너 클릭 2회 실패, 보도자료 목록에도 없어 판매·탑승 기간 원문 미확인"},
+    {"target": "Malaysia Airlines", "reason": "일본 사이트 홈에 진행 중 세일 표시 없음(상시 '~から' 운임만)"},
+    {"target": "Peach", "reason": "홈에 항공권 세일 없음(블랙프라이데이는 쇼핑몰 쿠폰)"},
+    {"target": "제주항공", "reason": "홈 배너(삿포로·하코다테, 마닐라, 센다이 신규 취항 할인 코드 등)만 있고 판매 기간 원문 미확인. 도쿄·방콕·쿠알라룸푸르 관련 배너 없음"},
+    {"target": "이스타항공", "reason": "홈에 진행 중 특가 표시 없음"},
+    {"target": "Thai VietJet", "reason": "일본어 사이트가 새 사이트로 이동했고 본문이 로드되지 않아 특가 미확인"},
+    {"target": "Thai Airways·아시아나", "reason": "제3자 기사 없음. 공식 프로모션 페이지만 있으나 약관 판정 '애매'라 열지 않음"},
+    {"target": "에어서울", "reason": "2026년 날짜가 확인되는 세일 기사 없음(insight.co.kr 기사는 헤더 날짜가 현재 날짜로 표시되는 2023년 기사)"},
+    {"target": "AirAsia 2026-10 연말 세일·2026-01 신춘 세일·2026-02 한국발 프로모션", "reason": "본문에 Thai AirAsia X 명시 없음 또는 원문 미열람(스니펫만) → 미기록"},
+    {"target": "트리니티항공 11월 국제선 할인(코드 NOV26)·에어부산 부산발 일본 특가·진에어 2026 상·하반기 진마켓", "reason": "판매 기간의 연·월 또는 시작·종료일이 기사 날짜로 추정한 값이라 '추정 기간 금지' 원칙에 따라 미기록"},
+    {"target": "진에어 2026-11 특가", "reason": "OTA 페이지 스니펫에만 있어 열지 않음(OTA 사용 안 함 결정)"}
+  ]
+}

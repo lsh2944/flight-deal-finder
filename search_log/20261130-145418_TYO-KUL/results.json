@@ -1,0 +1,679 @@
+{
+  "run_started_at": "2026-11-30T14:54:18+09:00",
+  "fares": [
+    {
+      "market": "JP",
+      "site": "ZIPAIR 공식(일본어·JPY)",
+      "site_type": "airline",
+      "source_url": "https://www.zipair.net/ja",
+      "observed_at": "2026-11-30T14:57:00+09:00",
+      "confidence": "final",
+      "trip": "round",
+      "depart_date": "2027-02-11",
+      "return_date": "2027-02-14",
+      "segments": [
+        {
+          "carrier": "ZG",
+          "flight_no": "ZG061",
+          "from": "NRT",
+          "to": "KUL",
+          "depart": "2027-02-11T16:50",
+          "arrive": "2027-02-11T23:40"
+        }
+      ],
+      "return_segments": [
+        {
+          "carrier": "ZG",
+          "flight_no": "ZG062",
+          "from": "KUL",
+          "to": "NRT",
+          "depart": "2027-02-14T01:10",
+          "arrive": "2027-02-14T09:00"
+        }
+      ],
+      "price": 117846,
+      "currency": "JPY",
+      "price_includes": {
+        "checked_bag": true,
+        "taxes": true
+      },
+      "baggage_allowance": {
+        "checked_pieces": 1,
+        "checked_kg": 30
+      },
+      "fare_brand": "Standard + Value 패키지(좌석지정·기내식·위탁 30kg)",
+      "self_transfer": false,
+      "sale_id": null
+    },
+    {
+      "market": "JP",
+      "site": "ANA 공식(일본어·JPY)",
+      "site_type": "airline",
+      "source_url": "https://www.ana.co.jp/ja/jp/international/",
+      "observed_at": "2026-11-30T15:11:00+09:00",
+      "confidence": "final",
+      "trip": "round",
+      "depart_date": "2027-02-11",
+      "return_date": "2027-02-14",
+      "segments": [
+        {
+          "carrier": "NH",
+          "flight_no": "NH815",
+          "from": "NRT",
+          "to": "KUL",
+          "depart": "2027-02-11T17:25",
+          "arrive": "2027-02-12T00:25"
+        }
+      ],
+      "return_segments": [
+        {
+          "carrier": "NH",
+          "flight_no": "NH816",
+          "from": "KUL",
+          "to": "NRT",
+          "depart": "2027-02-14T08:05",
+          "arrive": "2027-02-14T15:50"
+        }
+      ],
+      "price": 133870,
+      "currency": "JPY",
+      "price_includes": {
+        "checked_bag": true,
+        "taxes": true
+      },
+      "baggage_allowance": {
+        "checked_pieces": 1
+      },
+      "fare_brand": "가는 편 Economy Light(K) / 오는 편 Economy Value(S)",
+      "change_fee": "가는 편 불가 / 오는 편 유료",
+      "refund": "불가",
+      "booking_url": "https://aswbe.ana.co.jp/webapps/reservation/flight-search?CONNECTION_KIND=JPN&LANG=ja&trip=roundtrip&origin=TYO&destination=KUL&flexibleDates=true&cabinClass=eco&search=true&ADT=1&departureDate=2027-02-11&returnDate=2027-02-14",
+      "self_transfer": false,
+      "sale_id": "NH-2026-11-intl-timesale-kul"
+    },
+    {
+      "market": "JP",
+      "site": "Malaysia Airlines 공식(일본어·JPY)",
+      "site_type": "airline",
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+      "observed_at": "2026-11-30T14:58:00+09:00",
+      "confidence": "final",
+      "trip": "round",
+      "depart_date": "2027-02-11",
+      "return_date": "2027-02-14",
+      "segments": [
+        {
+          "carrier": "MH",
+          "flight_no": "MH89",
+          "from": "NRT",
+          "to": "KUL",
+          "depart": "2027-02-11T09:45",
+          "arrive": "2027-02-11T16:55"
+        }
+      ],
+      "return_segments": [
+        {
+          "carrier": "MH",
+          "flight_no": "MH70",
+          "from": "KUL",
+          "to": "NRT",
+          "depart": "2027-02-14T09:30",
+          "arrive": "2027-02-14T17:30"
+        }
+      ],
+      "price": 143710,
+      "currency": "JPY",
+      "price_includes": {
+        "checked_bag": true,
+        "taxes": true
+      },
+      "baggage_allowance": {
+        "checked_kg": 35
+      },
+      "fare_brand": "Economy Promo",
+      "change_fee": "불가",
+      "refund": "불가",
+      "self_transfer": false,
+      "sale_id": null
+    },
+    {
+      "market": "JP",
+      "site": "Malaysia Airlines 공식(일본어·JPY)",
+      "site_type": "airline",
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+      "observed_at": "2026-11-30T15:14:00+09:00",
+      "confidence": "final",
+      "trip": "round",
+      "depart_date": "2027-02-11",
+      "return_date": "2027-02-14",
+      "segments": [
+        {
+          "carrier": "MH",
+          "flight_no": "MH71",
+          "from": "NRT",
+          "to": "KUL",
+          "depart": "2027-02-11T21:45",
+          "arrive": "2027-02-12T05:00"
+        }
+      ],
+      "return_segments": [
+        {
+          "carrier": "MH",
+          "flight_no": "MH70",
+          "from": "KUL",
+          "to": "NRT",
+          "depart": "2027-02-14T09:30",
+          "arrive": "2027-02-14T17:30"
+        }
+      ],
+      "price": 143710,
+      "currency": "JPY",
+      "price_includes": {
+        "checked_bag": true,
+        "taxes": true
+      },
+      "baggage_allowance": {
+        "checked_kg": 35
+      },
+      "fare_brand": "Economy Promo",
+      "change_fee": "불가",
+      "refund": "불가",
+      "self_transfer": false,
+      "sale_id": null
+    },
+    {
+      "market": "JP",
+      "site": "JAL 공식(일본어·JPY)",
+      "site_type": "airline",
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html",
+      "observed_at": "2026-11-30T15:02:00+09:00",
+      "confidence": "final",
+      "trip": "round",
+      "depart_date": "2027-02-11",
+      "return_date": "2027-02-14",
+      "segments": [
+        {
+          "carrier": "JL",
+          "flight_no": "JL723",
+          "from": "NRT",
+          "to": "KUL",
+          "depart": "2027-02-11T11:30",
+          "arrive": "2027-02-11T18:20"
+        }
+      ],
+      "return_segments": [
+        {
+          "carrier": "JL",
+          "flight_no": "JL724",
+          "from": "KUL",
+          "to": "NRT",
+          "depart": "2027-02-14T22:50",
+          "arrive": "2027-02-15T06:40"
+        }
+      ],
+      "price": 155910,
+      "currency": "JPY",
+      "price_includes": {
+        "checked_bag": true,
+        "taxes": true
+      },
+      "fare_brand": "Economy Special",
+      "change_fee": "유료",
+      "refund": "불가",
+      "self_transfer": false,
+      "sale_id": null
+    },
+    {
+      "market": "JP",
+      "site": "ANA 공식(일본어·JPY)",
+      "site_type": "airline",
+      "source_url": "https://www.ana.co.jp/ja/jp/international/",
+      "observed_at": "2026-11-30T15:10:00+09:00",
+      "confidence": "final",
+      "trip": "round",
+      "depart_date": "2027-02-11",
+      "return_date": "2027-02-14",
+      "segments": [
+        {
+          "carrier": "NH",
+          "flight_no": "NH885",
+          "from": "HND",
+          "to": "KUL",
+          "depart": "2027-02-11T00:05",
+          "arrive": "2027-02-11T06:45"
+        }
+      ],
+      "return_segments": [
+        {
+          "carrier": "NH",
+          "flight_no": "NH816",
+          "from": "KUL",
+          "to": "NRT",
+          "depart": "2027-02-14T08:05",
+          "arrive": "2027-02-14T15:50"
+        }
+      ],
+      "price": 155660,
+      "currency": "JPY",
+      "price_includes": {
+        "checked_bag": true,
+        "taxes": true
+      },
+      "baggage_allowance": {
+        "checked_pieces": 1
+      },
+      "fare_brand": "가는 편 Economy Light / 오는 편 Economy Value",
+      "change_fee": "가는 편 불가 / 오는 편 유료",
+      "refund": "불가",
+      "self_transfer": false,
+      "sale_id": null
+    },
+    {
+      "market": "JP",
+      "site": "대한항공 공식(일본어·JPY)",
+      "site_type": "airline",
+      "source_url": "https://www.koreanair.com/jp/ja",
+      "observed_at": "2026-11-30T15:05:00+09:00",
+      "confidence": "page",
+      "trip": "round",
+      "depart_date": "2027-02-11",
+      "return_date": "2027-02-14",
+      "segments": [
+        {
+          "carrier": "KE",
+          "flight_no": "KE706",
+          "from": "NRT",
+          "to": "ICN",
+          "depart": "2027-02-11T09:40",
+          "arrive": "2027-02-11T12:25"
+        },
+        {
+          "carrier": "KE",
+          "flight_no": "KE427",
+          "from": "ICN",
+          "to": "KUL",
+          "depart": "2027-02-11T16:40",
+          "arrive": "2027-02-11T22:25"
+        }
+      ],
+      "return_segments": [
+        {
+          "carrier": "KE",
+          "flight_no": "KE428",
+          "from": "KUL",
+          "to": "ICN",
+          "depart": "2027-02-14T23:55",
+          "arrive": "2027-02-15T07:15"
+        },
+        {
+          "carrier": "KE",
+          "flight_no": "KE711",
+          "from": "ICN",
+          "to": "NRT",
+          "depart": "2027-02-15T13:25",
+          "arrive": "2027-02-15T15:55"
+        }
+      ],
+      "price": 170790,
+      "currency": "JPY",
+      "price_includes": {
+        "checked_bag": true
+      },
+      "baggage_allowance": {
+        "checked_pieces": 1
+      },
+      "fare_brand": "Economy Saver",
+      "change_fee": "구간별 ¥20,000",
+      "refund": "구간별 ¥40,000",
+      "self_transfer": false,
+      "sale_id": null
+    }
+  ],
+  "sales": [
+    {
+      "sale_id": "JL-2026-11-blackfriday-kul",
+      "airline": "JL",
+      "name": "JALunLun 블랙프라이데이 2026 해외 항공권 타임세일 — 도쿄-쿠알라룸푸르 이코노미(Special O-02)",
+      "market": "JP",
+      "sale_start": "2026-11-18",
+      "sale_end": "2026-11-30",
+      "travel_start": "2027-01-06",
+      "travel_end": "2027-07-31",
+      "route_key": "TYO-KUL",
+      "covers_route": true,
+      "from_price": 119400,
+      "currency": "JPY",
+      "source_url": "https://www.jal.co.jp/jp/ja/inter/special/sale/se-asia/",
+      "official": true,
+      "verified_at": "2026-11-30T15:06:00+09:00"
+    },
+    {
+      "sale_id": "NH-2026-11-intl-timesale-kul",
+      "airline": "NH",
+      "name": "ANA 국제선 타임세일 — 도쿄-쿠알라룸푸르 이코노미(Economy Light, 변경·환불 불가, 제외 2027-04-28~30)",
+      "market": "JP",
+      "sale_start": "2026-11-25",
+      "sale_end": "2026-11-30",
+      "travel_start": "2027-01-01",
+      "travel_end": "2027-07-31",
+      "route_key": "TYO-KUL",
+      "covers_route": true,
+      "from_price": 90000,
+      "currency": "JPY",
+      "source_url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/",
+      "official": true,
+      "verified_at": "2026-11-30T15:08:00+09:00"
+    }
+  ],
+  "sale_rechecks": [],
+  "sources": [
+    {
+      "url": "https://www.jal.co.jp/jp/ja/inter/special/sale/se-asia/",
+      "airline": "JL",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/",
+      "airline": "NH",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.koreanair.com/contents/promotion/list",
+      "airline": "KE",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    }
+  ],
+  "calendar": [
+    {
+      "airline": "ZG",
+      "direction": "out",
+      "date": "2027-02-10",
+      "price": 50360,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": false,
+      "source_url": "https://www.zipair.net/ja"
+    },
+    {
+      "airline": "ZG",
+      "direction": "out",
+      "date": "2027-02-11",
+      "price": 62060,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": false,
+      "source_url": "https://www.zipair.net/ja"
+    },
+    {
+      "airline": "ZG",
+      "direction": "out",
+      "date": "2027-02-12",
+      "price": 62060,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": false,
+      "source_url": "https://www.zipair.net/ja"
+    },
+    {
+      "airline": "ZG",
+      "direction": "back",
+      "date": "2027-02-13",
+      "price": 34209,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": false,
+      "source_url": "https://www.zipair.net/ja"
+    },
+    {
+      "airline": "ZG",
+      "direction": "back",
+      "date": "2027-02-14",
+      "price": 38464,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": false,
+      "source_url": "https://www.zipair.net/ja"
+    },
+    {
+      "airline": "ZG",
+      "direction": "back",
+      "date": "2027-02-15",
+      "price": 38464,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": false,
+      "source_url": "https://www.zipair.net/ja"
+    },
+    {
+      "airline": "MH",
+      "direction": "out",
+      "date": "2027-02-10",
+      "price": 85860,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+    },
+    {
+      "airline": "MH",
+      "direction": "out",
+      "date": "2027-02-11",
+      "price": 95160,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+    },
+    {
+      "airline": "MH",
+      "direction": "out",
+      "date": "2027-02-12",
+      "price": 95160,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+    },
+    {
+      "airline": "MH",
+      "direction": "back",
+      "date": "2027-02-13",
+      "price": 48550,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+    },
+    {
+      "airline": "MH",
+      "direction": "back",
+      "date": "2027-02-14",
+      "price": 48550,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+    },
+    {
+      "airline": "MH",
+      "direction": "back",
+      "date": "2027-02-15",
+      "price": 77550,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+    },
+    {
+      "airline": "JL",
+      "direction": "out",
+      "date": "2027-02-10",
+      "price": 85460,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html"
+    },
+    {
+      "airline": "JL",
+      "direction": "out",
+      "date": "2027-02-11",
+      "price": 91960,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html"
+    },
+    {
+      "airline": "JL",
+      "direction": "out",
+      "date": "2027-02-12",
+      "price": 102460,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html"
+    },
+    {
+      "airline": "JL",
+      "direction": "back",
+      "date": "2027-02-13",
+      "price": 89450,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html"
+    },
+    {
+      "airline": "JL",
+      "direction": "back",
+      "date": "2027-02-14",
+      "price": 63950,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html"
+    },
+    {
+      "airline": "JL",
+      "direction": "back",
+      "date": "2027-02-15",
+      "price": 63950,
+      "currency": "JPY",
+      "stops": 0,
+      "taxes_included": true,
+      "bag_included": true,
+      "source_url": "https://www.jal.co.jp/ja-jp/book.html"
+    },
+    {
+      "airline": "KE",
+      "direction": "out",
+      "date": "2027-02-10",
+      "price": 84650,
+      "currency": "JPY",
+      "stops": 1,
+      "bag_included": true,
+      "source_url": "https://www.koreanair.com/jp/ja"
+    },
+    {
+      "airline": "KE",
+      "direction": "out",
+      "date": "2027-02-11",
+      "price": 88650,
+      "currency": "JPY",
+      "stops": 1,
+      "bag_included": true,
+      "source_url": "https://www.koreanair.com/jp/ja"
+    },
+    {
+      "airline": "KE",
+      "direction": "out",
+      "date": "2027-02-12",
+      "price": 84650,
+      "currency": "JPY",
+      "stops": 1,
+      "bag_included": true,
+      "source_url": "https://www.koreanair.com/jp/ja"
+    },
+    {
+      "airline": "KE",
+      "direction": "back",
+      "date": "2027-02-13",
+      "price": 90640,
+      "currency": "JPY",
+      "stops": 1,
+      "bag_included": true,
+      "source_url": "https://www.koreanair.com/jp/ja"
+    },
+    {
+      "airline": "KE",
+      "direction": "back",
+      "date": "2027-02-14",
+      "price": 82140,
+      "currency": "JPY",
+      "stops": 1,
+      "bag_included": true,
+      "source_url": "https://www.koreanair.com/jp/ja"
+    },
+    {
+      "airline": "KE",
+      "direction": "back",
+      "date": "2027-02-15",
+      "price": 82140,
+      "currency": "JPY",
+      "stops": 1,
+      "bag_included": true,
+      "source_url": "https://www.koreanair.com/jp/ja"
+    }
+  ],
+  "pruned": [],
+  "failures": [
+    {
+      "target": "대한항공 최종 금액",
+      "reason": "세금·유류할증료 포함 여부와 내역은 개인정보 수집 동의 화면 이후에만 표시되어 확인하지 않음(동의하지 않음). ¥170,790은 운임 선택 화면 합계"
+    },
+    {
+      "target": "ANA 주변 날짜 달력",
+      "reason": "방향별 달력이 아니라 출발×귀국 왕복 총액 매트릭스만 제공되어 calendar 형식으로 기록하지 않음. 관측값: 2/11→2/15 ¥101,370, 2/12→2/15 ¥101,370, 2/10·2/11·2/12→2/14 ¥133,870, 2/11→2/13 ¥133,870(세금 포함)"
+    },
+    {
+      "target": "한국 사이트(KRW) 같은 편 가격",
+      "reason": "이번 실행에서는 일본 사이트만 검색(시장 간 가격차 미조사)"
+    },
+    {
+      "target": "JAL 오사카(KIX) 경유편·대한항공 하네다행 GMP 경유편",
+      "reason": "허용 경유지(ICN·GMP·PUS) 밖이거나 ICN→GMP 공항 이동이 필요한 조합이라 기록하지 않음"
+    },
+    {
+      "target": "ZIPAIR 특가",
+      "reason": "홈 배너 'BLACK FRIDAY SALE!'만 확인. 배너 클릭 2회 실패, 보도자료 목록에도 없어 판매·탑승 기간 원문 미확인"
+    },
+    {
+      "target": "말레이시아항공 특가",
+      "reason": "일본 사이트 홈에 진행 중 세일 표시 없음(상시 '~から' 운임만)"
+    }
+  ]
+}
