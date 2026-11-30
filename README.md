@@ -1,101 +1,101 @@
 # flight-deal-finder
 
 > [!IMPORTANT]
-> **OTA·항공권 비교 사이트(Booking.com, Agoda, Expedia, Trip.com, Skyscanner, KAYAK, 호텔스컴바인, Google Flights, 네이버 항공권 등)에서는 검색하지 않습니다.**
-> 대부분의 이용약관이 자동 수단·AI 비서의 접근을 영리 목적 여부와 관계없이 금지하거나 robots.txt로 검색 경로를 막고 있어, 규정상 사용하지 않습니다. 가격은 약관상 허용된 **항공사 공식 사이트**에서만 확인합니다. 사이트별 판정은 아래 "검색 가능 여부" 표를 참고하세요.
+> **This project does not search OTAs or flight comparison sites (Booking.com, Agoda, Expedia, Trip.com, Skyscanner, KAYAK, HotelsCombined, Google Flights, Naver Flights, etc.).**
+> Most of their terms of use prohibit access by automated means or AI assistants regardless of commercial purpose, or block search paths in robots.txt, so we do not use them as a matter of policy. Prices are checked only on **airline official websites** whose terms allow it. See the "Search eligibility" tables below for the per-site assessment.
 
-항공사 공식 사이트와 무료 웹검색으로 항공권 최저가와 특가(세일) 정보를 찾아 기록·비교하는 **개인용** 도구입니다. Claude Code의 `/flight-search` 스킬로 필요할 때 직접 실행하며, 실행할 때마다 출발지·도착지·날짜를 물어보고 **매번 새로 검색**합니다.
+A **personal** tool that finds, records and compares the lowest airfares and airline sales using airline official websites and free web search. It is run on demand through the Claude Code `/flight-search` skill. Each run asks for the origin, destination and dates and **searches fresh every time**.
 
-## 이 프로젝트의 원칙
+## Principles
 
-1. **비영리·개인 이용만 합니다.** 수집한 가격 정보를 판매·재배포하거나, 광고·제휴 수익을 얻거나, 다른 서비스에 제공하지 않습니다. 본인의 여행 계획을 위한 참고용입니다.
-2. **무료 도구만 씁니다.** 유료 API, 유료 플랜, 과금이 생길 수 있는 서비스는 도입하지 않습니다. 현재 쓰는 것은 Claude의 웹검색·앱 내장 브라우저, Python 표준 라이브러리, 무료 환율 API(Frankfurter)뿐입니다.
-3. **약관과 저작권을 지킵니다.**
-   - 이용약관에서 자동 접속·스크래핑을 금지한 사이트는 브라우저로 검색하지 않습니다.
-   - 약관 해석이 갈리는 곳(애매)과 약관을 확인하지 못한 곳도 쓰지 않습니다.
-   - robots.txt가 검색 경로를 막고 있으면 약관에 금지 조항이 없어도 쓰지 않습니다(애매로 분류).
-   - 페이지 본문·이미지·문구는 저장하지 않고 사실 정보(가격·날짜·편명·출처 URL·확인 시각)만 기록합니다.
-4. **차단을 우회하지 않습니다.** 봇 차단 화면, CAPTCHA, 로그인 요구가 나오면 통과하지 않고 "조사 실패"로 기록합니다. 계정 생성·예약·결제는 하지 않습니다.
-5. **사람이 직접 검색하는 정도로만 씁니다.** 실행 1회에 항공사당 날짜 검색 몇 번 이내로 제한하고, 반복·대량 조회를 하지 않습니다.
-6. **확실하지 않으면 쓰지 않습니다.** 새 사이트·API·라이브러리는 무료 여부와 약관을 먼저 확인하고, 판단이 애매하면 도입하지 않습니다.
+1. **Non-commercial, personal use only.** Collected price information is never sold, redistributed, monetized through ads or affiliate programs, or provided to other services. It is for planning the user's own trips.
+2. **Free tools only.** No paid APIs, paid plans or services that may incur charges. Currently used: Claude's web search and in-app browser, the Python standard library, and a free exchange-rate API (Frankfurter).
+3. **Respect terms of use and copyright.**
+   - Sites whose terms prohibit automated access or scraping are not searched with the browser.
+   - Sites whose terms are open to interpretation (ambiguous) or could not be checked are not used either.
+   - If robots.txt blocks the search paths, the site is not used even when its terms have no prohibition (classified as ambiguous).
+   - Page text, images and wording are not stored; only facts are recorded (price, date, flight number, source URL, time checked).
+4. **Never bypass blocking.** Bot-check screens, CAPTCHAs and login prompts are not passed; they are recorded as "search failed". No account creation, booking or payment.
+5. **Use only at the level of a person searching by hand.** Each run is limited to a few date searches per airline, with no repeated or bulk queries.
+6. **When in doubt, don't use it.** New sites, APIs and libraries are checked first for cost and terms; if the assessment is unclear, they are not adopted.
 
-> 이 문서의 약관 판정은 개인이 약관을 읽고 정리한 것이며 법률 자문이 아닙니다. 리포트의 가격은 확인 시점의 값이므로 예약 전에 항공사 공식 사이트에서 다시 확인해야 합니다.
+> The terms assessments in this document are an individual's reading of the terms and are not legal advice. Prices in reports are values at the time checked; re-check on the airline's official website before booking.
 
-## 검색 가능 여부 (약관 확인: 항공사 2026-11-29, 비교·여행사 사이트 2026-11-30)
+## Search eligibility (terms checked: airlines 2026-11-29, comparison and travel agency sites 2026-11-30)
 
-항공사 목록은 확정 명단이 아니라 참고 기록입니다. 검색할 때마다 그 노선을 실제로 운항하는 항공사를 다시 확인해, 새 항공사는 약관을 확인한 뒤 추가하고 운항하지 않는 항공사는 그 노선에서 뺍니다(베트남·하와이·유럽 등 어떤 노선이든 같은 방식). 판정의 기준 데이터는 [`config/airlines.toml`](config/airlines.toml)의 `browser_access`, `terms_url`, `terms_checked`, `terms_note`입니다. 아래 표는 그 내용을 사람이 읽기 쉽게 옮긴 것이며, 판정이 바뀌면 두 곳을 함께 갱신합니다.
+The airline list is a reference record, not a fixed roster. Each search re-checks which airlines actually operate the route: new airlines are added after their terms are checked, and airlines that no longer operate the route are removed from it (the same applies to any route, such as Vietnam, Hawaii or Europe). The source of truth for the assessment is `browser_access`, `terms_url`, `terms_checked` and `terms_note` in [`config/airlines.toml`](config/airlines.toml). The tables below are a human-readable copy; when an assessment changes, both are updated together.
 
-### ✅ 브라우저로 날짜 검색 가능 (자동 접속 금지 조항 없음)
+### ✅ Date search with the browser allowed (no clause prohibiting automated access)
 
-| 항공사 | 용도 | 약관 요지 |
+| Airline | Use | Summary of terms |
 |---|---|---|
-| ZIPAIR | 직항 | 영리 목적 이용, 다른 이용자의 접속 방해 등만 금지 |
-| JAL | 직항 | ZIPAIR와 같은 형식. 영리 목적 이용 금지 |
-| ANA | 직항 | 영리 목적 이용·서비스 운영 방해 금지, 복제는 개인적 사용 범위로 한정 (2026-11-29 확인) |
-| Thai VietJet | 직항 | 별도 웹사이트 이용약관 페이지를 찾지 못했고 항공권 조건에도 관련 문구 없음. robots.txt 전체 허용 |
-| 대한항공 | 한국 경유 | 다른 사람의 이용 방해 등만 제한 |
-| 제주항공 | 한국 경유 | 사이트에서 얻은 정보를 영리 목적으로 복제·배포하는 것만 금지 |
-| 이스타항공 | 한국 경유 | 영리 목적 복제·배포와 업무 방해만 금지. robots.txt 전체 허용 |
-| Peach | 한국 경유(나리타-서울) | 개인적 정보 열람 목적만 허용하고 그 밖의 목적의 복제 금지 |
+| ZIPAIR | Nonstop | Prohibits only commercial use, interfering with other users' access, and similar |
+| JAL | Nonstop | Same format as ZIPAIR. Prohibits commercial use |
+| ANA | Nonstop | Prohibits commercial use and interfering with service operation; copying limited to personal use (checked 2026-11-29) |
+| Thai VietJet | Nonstop | No separate website terms page found and no relevant wording in the fare conditions. robots.txt allows everything |
+| Korean Air | Via Korea | Restricts only interfering with others' use and similar |
+| Jeju Air | Via Korea | Prohibits only copying or distributing information obtained from the site for commercial purposes |
+| Eastar Jet | Via Korea | Prohibits only commercial copying or distribution and business interference. robots.txt allows everything |
+| Peach | Via Korea (Narita–Seoul) | Allows only viewing information for personal purposes and prohibits copying for any other purpose |
 
-### ⚠️ 애매 → 사용하지 않음
+### ⚠️ Ambiguous → not used
 
-| 대상 | 이유 |
+| Site | Reason |
 |---|---|
-| Thai Airways | 사이트 자료를 승인 없이 저장·이용하는 것을 금지. robots.txt가 예약 경로 차단 |
-| 아시아나항공 | 이용 중 얻은 정보를 사전 동의 없이 복사·복제하는 것을 금지 |
-| Trip.com | 약관에는 자동 접속 금지가 없고 개인 용도 복사는 허용(2026-08-25판)하지만 robots.txt가 항공권 검색 결과 경로 차단 |
-| Kiwi.com | 봇 금지 조항은 없지만 가격 정보가 Kiwi 소유라고 명시, robots.txt가 일반 봇의 `/search`·`/flights` 차단 |
-| skyticket | 자동화 금지 조항은 없지만 "당사가 부적절하다고 판단하는 행위" 포괄 금지, robots.txt가 검색 결과 경로 차단 |
-| 에어트립(エアトリ) | 개인 이용 범위를 넘는 복제만 금지, 원문은 요약으로만 확인 |
-| Travelpayouts(Aviasales) Data API | 무료로 보이나 제휴 홍보용이 본래 목적이라 개인 조사 용도는 범위 밖. 도입하지 않기로 결정 |
+| Thai Airways | Prohibits storing or using site materials without approval. robots.txt blocks booking paths |
+| Asiana Airlines | Prohibits copying or reproducing information obtained during use without prior consent |
+| Trip.com | Terms have no prohibition on automated access and allow copying for personal use (version of 2026-08-25), but robots.txt blocks flight search result paths |
+| Kiwi.com | No clause prohibiting bots, but states that price information is owned by Kiwi; robots.txt blocks `/search` and `/flights` for generic bots |
+| skyticket | No clause prohibiting automation, but a catch-all ban on "acts the company deems inappropriate"; robots.txt blocks search result paths |
+| Airtrip (エアトリ) | Prohibits only copying beyond personal use; the original text was checked only through a summary |
+| Travelpayouts (Aviasales) Data API | Appears free, but its intended purpose is affiliate promotion, so personal research falls outside it. Decided not to adopt |
 
-### ❌ 명시적 금지 → 사용하지 않음
+### ❌ Explicitly prohibited → not used
 
-| 대상 | 약관 요지 |
+| Site | Summary of terms |
 |---|---|
-| Thai AirAsia X (AirAsia) | 크롤러·로봇·데이터 추출 도구와 자동 스크래핑 금지 |
-| 트리니티항공(구 티웨이항공) | 매크로 프로그램 사용 등 비정상 접속을 이용 제한 대상으로 명시 |
-| Google Flights | robots.txt를 어기는 자동 접근 금지 + robots.txt가 항공권 검색 경로 차단 |
-| Skyscanner | 허가 없는 자동 프로그램·봇으로 데이터를 수집하는 것 금지 |
-| Kayak | 서면 허가 없는 스크래핑·자동화 도구 사용 금지 |
-| 호텔스컴바인 | 로봇·스크래퍼 등 자동 수단으로 접근하는 것 금지 |
-| Booking.com | 영리 목적 여부와 관계없이 로봇·자동 수단과 **브라우저를 조작하는 AI 비서**의 접근·복제를 서면 허가 없이 금지(A15.2, 2025-09-15판, 2026-12-10 시행판도 동일) |
-| Agoda | Booking.com과 같은 문구로 AI 비서 포함 자동 수단 금지(1.3.5, 2026-10-21판) |
-| 마이리얼트립 | 콘텐츠 무단 복제·스크래핑 금지 고지, 항공권 도메인 robots.txt 전체 차단 |
-| 네이버 항공권 | robots.txt가 AI 학습·RAG 목적 봇 접근을 명시적으로 금지하고 검색 결과 차단(약관 본문은 미확인) |
+| Thai AirAsia X (AirAsia) | Prohibits crawlers, robots, data extraction tools and automated scraping |
+| Trinity Air (formerly T'way Air) | Lists abnormal access such as macro programs as grounds for restricting use |
+| Google Flights | Prohibits automated access that violates robots.txt, and robots.txt blocks flight search paths |
+| Skyscanner | Prohibits collecting data with unauthorized automated programs or bots |
+| KAYAK | Prohibits scraping and automation tools without written permission |
+| HotelsCombined | Prohibits access by automated means such as robots and scrapers |
+| Booking.com | Prohibits, without written permission and regardless of commercial purpose, access or copying by robots, automated means and **AI assistants that operate the browser** (A15.2, version of 2025-09-15; unchanged in the version effective 2026-12-10) |
+| Agoda | Prohibits automated means including AI assistants, with the same wording as Booking.com (1.3.5, version of 2026-10-21) |
+| MyRealTrip | Notice prohibiting unauthorized copying and scraping of content; robots.txt on the flight domain blocks everything |
+| Naver Flights | robots.txt explicitly prohibits bot access for AI training and RAG and blocks search results (terms text not checked) |
 
-### ❓ 확인 불가 → 사용하지 않음
+### ❓ Could not be checked → not used
 
-| 대상 | 이유 |
+| Site | Reason |
 |---|---|
-| 진에어 · 에어부산 · 에어서울 | 접속 시 Cloudflare 봇 차단(403)으로 약관을 읽지 못함 |
-| Expedia | 약관 원문이 CAPTCHA·429로 열리지 않음. 검색 요약으로는 자동 수단 금지 조항이 있고 robots.txt도 항공권 검색 결과 경로 차단 |
+| Jin Air · Air Busan · Air Seoul | Cloudflare bot blocking (403) on access prevented reading the terms |
+| Expedia | The terms page does not open (CAPTCHA, 429). Search summaries indicate a clause prohibiting automated means, and robots.txt also blocks flight search result paths |
 
-## 약관 재확인 규칙
+## Terms re-check rules
 
-약관은 예고 없이 바뀔 수 있으므로 판정을 고정하지 않고 다시 확인합니다.
+Terms can change without notice, so assessments are not fixed and are checked again.
 
-- **자동 알림**: `python -m fdf prepare`는 `browser_access = "allowed"` 항공사 중 약관 확인일(`terms_checked`)이 **180일**을 넘은 곳에 `terms_recheck: true`를 표시합니다. 스킬은 그 항공사를 검색하기 전에 약관을 다시 읽고, 금지 조항이 생겼으면 검색하지 않습니다.
-- **수동 재확인 (가끔, 최소 180일마다)**: 사용하지 않는 곳(애매·금지·확인 불가)도 다시 확인해 판정이 바뀌었는지 봅니다. 특히 "확인 불가"는 차단이 풀리면 약관을 읽을 수 있습니다.
-- **판정을 바꿀 때**:
-  1. 약관 원문 URL과 확인일을 `config/airlines.toml`에 기록합니다.
-  2. 이 README의 표를 함께 고칩니다.
-  3. 허용 → 금지·애매로 바뀐 곳은 즉시 검색 대상에서 빠집니다(`browser_access` 변경만으로 적용).
-  4. 애매·금지·확인 불가 → 허용으로 바꾸는 것은 약관 원문에서 자동 접속 금지 조항이 없음을 확인한 경우에만 합니다.
-- **새 사이트·API를 추가할 때**: 위 원칙 2·3·6을 먼저 확인하고, 판정과 근거를 기록한 뒤에만 사용합니다.
+- **Automatic reminder**: `python -m fdf prepare` marks `terms_recheck: true` for airlines with `browser_access = "allowed"` whose terms check date (`terms_checked`) is more than **180 days** old. The skill re-reads the terms before searching that airline and does not search it if a prohibition has appeared.
+- **Manual re-check (occasionally, at least every 180 days)**: Sites not in use (ambiguous, prohibited, could not be checked) are also re-checked to see whether the assessment has changed. "Could not be checked" sites in particular may become readable once blocking is lifted.
+- **When changing an assessment**:
+  1. Record the terms URL and the date checked in `config/airlines.toml`.
+  2. Update the tables in this README at the same time.
+  3. A site changed from allowed to prohibited or ambiguous is removed from searches immediately (changing `browser_access` is enough).
+  4. A change from ambiguous, prohibited or could-not-be-checked to allowed is made only after confirming in the original terms that there is no clause prohibiting automated access.
+- **When adding a new site or API**: Check principles 2, 3 and 6 above first, and use it only after recording the assessment and its basis.
 
-## 사용 방법
+## Usage
 
-1. 필요하면 `config/routes.toml`의 `[defaults]`에서 매번 묻지 않는 기본 조건(경유 수 `max_stops`, 허용 경유지 `allowed_via`, 수하물 기준, 출발·도착 시간대 `*_window` 등)을 바꿉니다. 시간대는 기본이 모든 시간입니다.
-2. 이 폴더에서 Claude Code를 열고 `/flight-search`를 실행하면 출발지·도착지·출발일·귀국일(또는 편도)을 차례로 물어봅니다. 답할 때 "직항만", "오는 편은 오전 출발 제외"처럼 다른 조건을 덧붙이면 그 실행에만 적용됩니다.
-3. 결과는 실행마다 `search_log/<날짜시각>_<노선키>/`에 저장됩니다(`params.json` 조건, `results.json` 원본, `fares.json` 정리된 운임, `report.md` 리포트, `summary.json` 요약). 리포트는 그 실행에서 새로 찾은 가격만 쓰며, 맨 위 "최저가 TOP 5"는 왕복 운임과 편도 2장 조합을 합쳐 총액이 싼 순으로 각 구성의 출처 링크와 함께 보여 줍니다. 같은 조건으로 전에 검색한 적이 있으면 그때 최저가와 비교합니다.
-4. 마지막 질문 "특가 현황도 같이 알려드릴까요?"에 예라고 하면, 등록 항공사 전체의 특가 현황을 함께 보여 줍니다. 운임 검색 없이 특가만 보고 싶으면 `/flight-search 특가`를 실행합니다.
-   - 진행 중 특가(종료 7일 이내는 "곧 종료"), 발표된 예정 특가(시작 30일 이내는 "곧 시작")
-   - 30일 이내 특가 가능성: 과거 특가 이력을 바탕으로 한 **예상**이며 실제 발표가 아닙니다(근거 링크 표시)
-   - 결과는 `sale_log/<날짜시각>/`에 저장됩니다.
-5. 특가 이력·특가 페이지 URL·환율은 로컬 DB(`data/fdf.sqlite`, 저장소에 올리지 않음)에 쌓아 "항공사별 과거 특가 시기"에 씁니다.
+1. If needed, change the default conditions that are not asked each time in `[defaults]` of `config/routes.toml` (number of stops `max_stops`, allowed connection airports `allowed_via`, baggage allowance, departure/arrival time windows `*_window`, etc.). Time windows default to any time.
+2. Open Claude Code in this folder and run `/flight-search`. It asks in turn for the origin, destination, departure date and return date (or one-way). Extra conditions added to an answer, such as "nonstop only" or "no morning departures on the return", apply to that run only.
+3. Results are saved per run in `search_log/<datetime>_<route key>/` (`params.json` conditions, `results.json` raw results, `fares.json` normalized fares, `report.md` report, `summary.json` summary). The report uses only prices found in that run. The "Lowest fares TOP 5" at the top merges round-trip fares and pairs of one-way tickets, sorted by total price, with source links for every component, and marks each option as nonstop (✅) or connecting (🔁, with segment times and connection wait). If the same conditions were searched before, it compares against that run's lowest price.
+4. Answering yes to the final question, which offers to show current sales as well, adds the sale status of all registered airlines. To see only sales without a fare search, run `/flight-search 특가` (the argument means "sales").
+   - Ongoing sales (marked "ending soon" within 7 days of the end) and announced upcoming sales (marked "starting soon" within 30 days of the start)
+   - Possible sales within 30 days: a **forecast** based on past sale history, not an actual announcement (with links to the evidence)
+   - Results are saved in `sale_log/<datetime>/`.
+5. Sale history, sale page URLs and exchange rates are accumulated in a local DB (`data/fdf.sqlite`, not committed to the repository) and used for "past sale periods by airline".
 
-테스트: `python -m unittest discover -s tests`
+Tests: `python -m unittest discover -s tests`
 
-자세한 구조와 사이트별 검색 요령은 [`CLAUDE.md`](CLAUDE.md), 검색 방법은 [`docs/search-method.md`](docs/search-method.md)를 참고하세요.
+For the detailed structure and site-specific search tips, see [`CLAUDE.md`](CLAUDE.md); for the search method, see [`docs/search-method.md`](docs/search-method.md). These documents are written in Korean.
