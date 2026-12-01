@@ -1281,6 +1281,18 @@ class MixedAirlineTest(LogTestCase):
             self.assertIn(row["귀국편(현지)"], html_nearby)
         self.assertIn("MH 예약", html)
 
+    def test_neighbor_shows_via_airport_per_direction(self):
+        # ④の乗り継ぎ便も①と同じく経由空港を表示する(方向ごとに経由地が違ってもよい)
+        f = self.round_fare(site="KE", segments=[seg("KE", "KE1", "NRT", "ICN", "2027-02-11T09:00", "2027-02-11T11:30"),
+                                      seg("KE", "KE2", "ICN", "BKK", "2027-02-11T14:00", "2027-02-11T18:00")],
+                 return_segments=[seg("KE", "KE3", "BKK", "GMP", "2027-02-14T09:00", "2027-02-14T16:30"),
+                                  seg("KE", "KE4", "GMP", "HND", "2027-02-14T19:00", "2027-02-14T21:00")])
+        _, text, _ = self.run_once({"fares": [f]}, **self.PARAMS)
+        row = nearby_rows(text)[0]
+        self.assertIn("KE1 + KE2 · 🔁 환승(ICN) · ", row["출국편(현지)"])
+        self.assertIn("ICN 대기 2시간30분", row["출국편(현지)"])
+        self.assertIn("KE3 + KE4 · 🔁 환승(GMP) · ", row["귀국편(현지)"])
+
     def test_neighbor_always_has_cheapest_confirmed(self):
         calendar = ([cal("AK", "out", d, 10000, "one-way") for d in ("2027-02-10", "2027-02-11", "2027-02-12")]
                     + [cal("VZ", "back", d, 10000, "one-way") for d in ("2027-02-13", "2027-02-14", "2027-02-15")])

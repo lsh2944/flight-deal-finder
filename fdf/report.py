@@ -393,7 +393,9 @@ def _neighbor_leg(fare: dict, leg: list[dict], day: str, price: float | None = N
     if fare.get("hub_parts"):
         path, times = hub_mark(fare), _hub_text(fare)
     else:
-        path = "✅ 직항" if len(leg) == 1 else "🔁 환승"
+        # ①と同じく経由空港を付ける(この方向の区間だけで判定)
+        vias = [s["to"] for s in leg[:-1]]
+        path = f"🔁 환승({','.join(vias)})" if vias else "✅ 직항"
         if fare.get("self_transfer"):
             path += " ⚠ 별도 발권"
         times = _segment_text(leg[0]) if len(leg) == 1 else _leg_text(leg)
