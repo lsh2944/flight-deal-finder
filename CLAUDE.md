@@ -43,8 +43,16 @@
   - 2026-11-30 OTA 재확인(약관·robots.txt): 명시적 금지에 Agoda(Booking.com과 같은 AI 비서 금지 문구)·마이리얼트립(무단 스크래핑 금지 고지, 항공 도메인 robots 전체 차단)·네이버 항공권(robots.txt가 AI 학습·RAG 봇 금지, 약관 본문은 도구 차단으로 미확인) 추가. 애매에 Kiwi.com·skyticket·에어트립 추가. Skyscanner·Expedia 원문은 캡차·429로 미열람(검색 요약상 금지). **사용자 결정(2026-11-30): OTA·비교 사이트의 AI 자동 검색은 쓰지 않는다**(I6). 판정표는 README.
   - 큰 사이트들은 GDS·NDC·제휴 계약으로 데이터를 받는다.
 - Travelpayouts(Aviasales) Data API(2026-11-29 확인): 가입 후 토큰만 있으면 "제한 없이" 이용 가능, 요금 언급 없음. Aviasales 사용자가 최근 48시간~7일에 검색한 **캐시 가격**(실시간 아님). `/aviasales/v3/prices_for_dates`에 origin·destination·날짜·`direct`·`market`·`currency` 지정, 응답에 항공사·편명·가격·환승 수. 제휴 약관의 목적은 제휴 프로그램 홍보(자기 사이트에서 정보 제공 권장)라 개인 가격 조사만 하는 용도는 명시 금지는 없지만 본래 용도 밖(애매). 프로그램별 세부 규칙은 로그인 후 대시보드에서만 보임(미확인). 도입하면 토큰은 저장소에 넣지 않는다. → **사용자 결정(2026-11-29): 도입하지 않음.** 다시 제안하지 말 것(사용자가 먼저 꺼내면 재검토).
+- **무료 항공권 가격 API 조사(2026-12-01, 결론: 쓸 수 있는 것 없음 — 같은 조사를 반복하지 말 것).** "무료 + 약관상 개인 자동 조회 가능"을 둘 다 만족하는 공식 API가 없다. 상황이 바뀌었다는 새 근거(새 서비스 출시·약관 변경 소식)가 있을 때만 그 항목만 재조사한다.
+  - Amadeus Self-Service: 2026-07-17 셀프서비스 종료, 기업용은 IATA/ARC 인증·계약 필요(2차 출처: dev.to/ishemah, medium.com/@apihiver — 개발자 사이트 배너 인용).
+  - Kiwi Tequila: 신규 셀프 가입 중단, 초대 파트너만. Skyscanner: 승인 파트너만(RapidAPI의 "Skyscanner API"는 제3자 스크래핑 재판매 → 약관 원칙 위반).
+  - Duffel: 무료 요금제 없음. 검색은 예약 1건당 1,500회까지만 무료, 초과분 $0.005/회 → 예약 없이 쓰면 사실상 유료 + 회사 계정 필요(duffel.com/pricing).
+  - SerpApi: 월 250회 무료지만 Google Flights를 대신 조회하는 서비스 → Google Flights 명시적 금지 판정과 충돌.
+  - Ignav: 1,000회 무료 후 $2/1000회(ignav.com/pricing). 데이터 출처·이용 약관 미확인, 문서에 Booking.com Flights API 페이지가 있어 Booking.com(명시적 금지) 데이터로 추정(추측) → 애매 + 과금 위험.
+  - Travelpayouts: 위 항목(사용자 결정으로 미도입).
+  - 남은 무료 경로는 대부분 Google·Skyscanner·Booking.com 재판매라 원칙과 충돌. 대안으로 제안한 방향: 사람이 메타서치를 직접 보고(사람의 브라우저 열람은 자동 접근 아님), 도구는 공식 사이트 총액 검증·직접 환승 조합·특가 추적을 맡음(미결정, 2026-12-01 사용자가 검색 중단 후 리포트만 남김).
 - VSCode 확장 세션에는 앱 내장 브라우저(`mcp__Claude_Browser__*`)가 없다. 사용자 결정(2026-11-30): 그때는 Playwright MCP로 같은 레시피를 수행한다(약관 판정은 도구와 무관하게 동일 적용). Playwright 스냅샷·스크린샷은 `/Users/leeseunghak/project/.playwright-mcp/`(Git 밖)에 쌓인다.
-- 2026-11-30 이 Mac에서 `python -m fdf preview/ingest`의 환율 API(Frankfurter)가 `SSL: CERTIFICATE_VERIFY_FAILED`로 실패했다(Python 인증서 미설정 추정, 미조사). 저장 환율도 없어 KRW·THB·USD는 엔화 환산 불가 → 한국 사이트 운임을 쓰는 실행 전에 확인 필요.
+- 2026-11-30 이 Mac에서 `python -m fdf preview/ingest`의 환율 API(Frankfurter)가 `SSL: CERTIFICATE_VERIFY_FAILED`로 실패했다. 원인(2026-12-01 확인): PATH의 `python3`가 CA 파일이 없는 다른 프로젝트 venv(`車両ステータス(ADAM)_20261008/.venv`)를 가리킴. 우회: 명령마다 `SSL_CERT_FILE=/etc/ssl/cert.pem python3 -m fdf ...`(설치·파일 변경 없이 동작 확인).
 - WebFetch는 항공사 사이트 대부분에서 403·타임아웃이 난다. 약관 확인도 앱 내장 브라우저로 했다(접힌 섹션은 `innerText`에 안 잡히므로 `textContent`로 읽음).
 
 - 가격은 엔화로 통일. 환율은 Frankfurter v2(`base=JPY`, 응답 rate는 1엔당 외화 → 1/rate로 변환). API 실패 시 `fx_max_age_days` 이내 저장 환율로 대체하고, 그마저 없으면 엔화 환산 없이 경고와 함께 저장(조용히 버리지 않음).

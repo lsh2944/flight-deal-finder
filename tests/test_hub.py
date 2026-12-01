@@ -405,7 +405,8 @@ class HubPrepareTest(LogTestCase):
         return {(h["key"], x["leg"]): x for h in plan["hub_routes"] for x in h["legs"]}
 
     def test_hub_routes_two_keys_per_city_and_dates(self):
-        plan = prepare.build_plan(self.conn, make_cfg(), {**BASE_PARAMS, **PARAMS, "return_date_base": "2027-02-14"},
+        # 実ファイルの airlines.toml に依存しない(区間の路線キーが未登録 = 空の一覧)
+        plan = prepare.build_plan(self.conn, make_cfg([]), {**BASE_PARAMS, **PARAMS, "return_date_base": "2027-02-14"},
                                   NOW, self.tmp)
         # 本路線と同じく方向のない 2 キー: out1・back2 = TYO-SEL、out2・back1 = SEL-BKK
         self.assertEqual([h["key"] for h in plan["hub_routes"]], ["TYO-SEL", "SEL-BKK", "TYO-PUS", "PUS-BKK"])

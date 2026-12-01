@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from .config import Route
 
 JST = timezone(timedelta(hours=9))
-CURRENCIES = {"JPY", "KRW", "THB", "USD"}
+CURRENCIES = {"JPY", "KRW", "THB", "USD", "MYR"}
 MARKETS = {"JP", "KR", "TH", "OTHER"}
 SITE_TYPES = {"airline", "ota", "metasearch", "news"}
 CONFIDENCE = {"final", "page", "snippet"}  # final = 個人情報入力直前の最終金額画面で確認

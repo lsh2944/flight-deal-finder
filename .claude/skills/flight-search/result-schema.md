@@ -27,7 +27,7 @@
       ],
       "price": 52000,                     // 표시 통화 그대로 (전체 일정·성인 N명 총액. 1인 금액 × N 계산 금지, 화면 합계)
       "adults": 1,                        // 이 운임을 검색한 성인 수(N). params.json 의 adults 와 다르면 그 운임만 거절. 생략은 성인 1명 실행만 허용
-      "currency": "JPY",                  // JPY | KRW | THB | USD
+      "currency": "JPY",                  // JPY | KRW | THB | USD | MYR
       "price_includes": {"checked_bag": false, "taxes": true},
       "baggage_fee": 9000,                // 전체 일정·탑승객 전원 수하물 요금 합계(같은 통화). 모르면 null
       "baggage_allowance": {"checked_pieces": 2, "checked_kg": 23, "carry_on_kg": 7},

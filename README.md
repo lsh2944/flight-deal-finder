@@ -45,6 +45,8 @@ The airline list is a reference record, not a fixed roster. Each search re-check
 |---|---|
 | Thai Airways | Prohibits storing or using site materials without approval. robots.txt blocks booking paths |
 | Asiana Airlines | Prohibits copying or reproducing information obtained during use without prior consent |
+| Air Premia | Terms prohibit only commercial copying and have no clause on automated access, but robots.txt blocks booking and flight search paths (`/ticket/flight/`, `/a/*/booking`) (checked 2026-12-01) |
+| Parata Air | Terms prohibit only commercial copying and have no clause on automated access, but robots.txt blocks booking paths (`/*/booking/`) (checked 2026-12-01) |
 | Trip.com | Terms have no prohibition on automated access and allow copying for personal use (version of 2026-08-25), but robots.txt blocks flight search result paths |
 | Kiwi.com | No clause prohibiting bots, but states that price information is owned by Kiwi; robots.txt blocks `/search` and `/flights` for generic bots |
 | skyticket | No clause prohibiting automation, but a catch-all ban on "acts the company deems inappropriate"; robots.txt blocks search result paths |

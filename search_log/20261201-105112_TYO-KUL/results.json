@@ -1,0 +1,652 @@
+{
+ "run_started_at": "2026-12-01T10:51:12+09:00",
+ "fares": [
+  {
+   "market": "JP",
+   "site": "말레이시아항공 공식(일본어)",
+   "site_type": "airline",
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+   "observed_at": "2026-12-01T10:57:50+09:00",
+   "confidence": "final",
+   "trip": "round",
+   "depart_date": "2027-02-11",
+   "return_date": "2027-02-14",
+   "segments": [
+    {
+     "carrier": "MH",
+     "flight_no": "MH89",
+     "from": "NRT",
+     "to": "KUL",
+     "depart": "2027-02-11T09:45",
+     "arrive": "2027-02-11T16:55"
+    }
+   ],
+   "return_segments": [
+    {
+     "carrier": "MH",
+     "flight_no": "MH70",
+     "from": "KUL",
+     "to": "NRT",
+     "depart": "2027-02-14T09:30",
+     "arrive": "2027-02-14T17:30"
+    }
+   ],
+   "price": 287420,
+   "adults": 2,
+   "currency": "JPY",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_kg": 35
+   },
+   "fare_brand": "Economy Promo",
+   "change_fee": "불가",
+   "refund": "불가",
+   "sale_id": "MH-2026-11-blackfriday"
+  },
+  {
+   "market": "JP",
+   "site": "말레이시아항공 공식(일본어)",
+   "site_type": "airline",
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+   "observed_at": "2026-12-01T10:59:00+09:00",
+   "confidence": "final",
+   "trip": "one-way",
+   "depart_date": "2027-02-11",
+   "segments": [
+    {
+     "carrier": "MH",
+     "flight_no": "MH89",
+     "from": "NRT",
+     "to": "KUL",
+     "depart": "2027-02-11T09:45",
+     "arrive": "2027-02-11T16:55"
+    }
+   ],
+   "price": 254920,
+   "adults": 2,
+   "currency": "JPY",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_kg": 35
+   },
+   "fare_brand": "Economy Value",
+   "change_fee": "수수료+차액",
+   "refund": "불가"
+  },
+  {
+   "market": "JP",
+   "site": "말레이시아항공 공식(일본어, MYR 표시)",
+   "site_type": "airline",
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+   "observed_at": "2026-12-01T11:01:20+09:00",
+   "confidence": "final",
+   "trip": "one-way",
+   "depart_date": "2027-02-14",
+   "segments": [
+    {
+     "carrier": "MH",
+     "flight_no": "MH70",
+     "from": "KUL",
+     "to": "NRT",
+     "depart": "2027-02-14T09:30",
+     "arrive": "2027-02-14T17:30"
+    }
+   ],
+   "price": 5016,
+   "adults": 2,
+   "currency": "MYR",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_kg": 35
+   },
+   "fare_brand": "Economy Value",
+   "change_fee": "수수료+차액",
+   "refund": "유료"
+  },
+  {
+   "market": "JP",
+   "site": "ZIPAIR 공식(일본어)",
+   "site_type": "airline",
+   "source_url": "https://www.zipair.net/ja",
+   "observed_at": "2026-12-01T11:06:45+09:00",
+   "confidence": "final",
+   "trip": "one-way",
+   "depart_date": "2027-02-11",
+   "segments": [
+    {
+     "carrier": "ZG",
+     "flight_no": "ZG61",
+     "from": "NRT",
+     "to": "KUL",
+     "depart": "2027-02-11T16:50",
+     "arrive": "2027-02-11T23:40"
+    }
+   ],
+   "price": 140120,
+   "adults": 2,
+   "currency": "JPY",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_pieces": 1,
+    "checked_kg": 30
+   },
+   "fare_brand": "Standard + Value 패키지(좌석·기내식·위탁 30kg)",
+   "change_fee": "제한 있음(운임 규칙)",
+   "refund": "제한 있음(운임 규칙)"
+  },
+  {
+   "market": "JP",
+   "site": "ZIPAIR 공식(일본어)",
+   "site_type": "airline",
+   "source_url": "https://www.zipair.net/ja",
+   "observed_at": "2026-12-01T11:08:20+09:00",
+   "confidence": "final",
+   "trip": "one-way",
+   "depart_date": "2027-02-14",
+   "segments": [
+    {
+     "carrier": "ZG",
+     "flight_no": "ZG62",
+     "from": "KUL",
+     "to": "NRT",
+     "depart": "2027-02-14T01:10",
+     "arrive": "2027-02-14T09:00"
+    }
+   ],
+   "price": 128836,
+   "adults": 2,
+   "currency": "JPY",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_pieces": 1,
+    "checked_kg": 30
+   },
+   "fare_brand": "Standard + Value 패키지(좌석·기내식·위탁 30kg)",
+   "change_fee": "제한 있음(운임 규칙)",
+   "refund": "제한 있음(운임 규칙)"
+  }
+ ],
+ "calendar": [
+  {
+   "airline": "MH",
+   "direction": "out",
+   "date": "2027-02-10",
+   "price": 85860,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "round-split",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "out",
+   "date": "2027-02-11",
+   "price": 95160,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "round-split",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "out",
+   "date": "2027-02-12",
+   "price": 95160,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "round-split",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "back",
+   "date": "2027-02-13",
+   "price": 48550,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "round-split",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "back",
+   "date": "2027-02-14",
+   "price": 48550,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "round-split",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "back",
+   "date": "2027-02-15",
+   "price": 55750,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "round-split",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "out",
+   "date": "2027-02-10",
+   "price": 112760,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "out",
+   "date": "2027-02-11",
+   "price": 127460,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "out",
+   "date": "2027-02-12",
+   "price": 127460,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "back",
+   "date": "2027-02-13",
+   "price": 2508,
+   "currency": "MYR",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "back",
+   "date": "2027-02-14",
+   "price": 2508,
+   "currency": "MYR",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "MH",
+   "direction": "back",
+   "date": "2027-02-15",
+   "price": 2592,
+   "currency": "MYR",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": true,
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html"
+  },
+  {
+   "airline": "ZG",
+   "direction": "out",
+   "date": "2027-02-10",
+   "price": 50360,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": false,
+   "source_url": "https://www.zipair.net/ja"
+  },
+  {
+   "airline": "ZG",
+   "direction": "out",
+   "date": "2027-02-11",
+   "price": 62060,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": false,
+   "source_url": "https://www.zipair.net/ja"
+  },
+  {
+   "airline": "ZG",
+   "direction": "out",
+   "date": "2027-02-12",
+   "price": 70060,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": false,
+   "source_url": "https://www.zipair.net/ja"
+  },
+  {
+   "airline": "ZG",
+   "direction": "back",
+   "date": "2027-02-13",
+   "price": 34216,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": false,
+   "source_url": "https://www.zipair.net/ja"
+  },
+  {
+   "airline": "ZG",
+   "direction": "back",
+   "date": "2027-02-14",
+   "price": 55094,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": false,
+   "source_url": "https://www.zipair.net/ja"
+  },
+  {
+   "airline": "ZG",
+   "direction": "back",
+   "date": "2027-02-15",
+   "price": 38473,
+   "currency": "JPY",
+   "stops": 0,
+   "fare_basis": "one-way",
+   "taxes_included": true,
+   "bag_included": false,
+   "source_url": "https://www.zipair.net/ja"
+  }
+ ],
+ "sales": [
+  {
+   "sale_id": "MH-2026-11-blackfriday",
+   "airline": "MH",
+   "name": "말레이시아항공 블랙프라이데이 특가(말레이시아항공 운항 전 노선, 2027-10-31 탑승분까지)",
+   "market": "JP",
+   "sale_end": "2026-12-02",
+   "travel_end": "2027-10-31",
+   "route_key": "*",
+   "covers_route": true,
+   "from_price": 99820,
+   "currency": "JPY",
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/promotions/black-friday-travel-deals.html",
+   "official": true,
+   "verified_at": "2026-12-01T10:56:10+09:00"
+  },
+  {
+   "sale_id": "KE-2026-12-koreagrandsale",
+   "airline": "KE",
+   "name": "대한항공 2027 코리아그랜드세일 — 일본발 인천·김포·부산·제주행 이코노미(스탠더드/세이버) 기본운임 5% 쿠폰(공식 사이트 회원 로그인, 12월 중 예약·결제)",
+   "market": "JP",
+   "sale_start": "2026-12-01",
+   "sale_end": "2026-12-31",
+   "travel_start": "2026-12-17",
+   "travel_end": "2027-03-31",
+   "route_key": "TYO-SEL",
+   "covers_route": true,
+   "from_price": null,
+   "currency": "JPY",
+   "source_url": "https://www.koreanair.com/contents/promotion/list/2026/kgs2027jpnja",
+   "official": true,
+   "verified_at": "2026-12-01T10:55:45+09:00"
+  }
+ ],
+ "sale_rechecks": [
+  {
+   "sale_id": "JL-2026-11-blackfriday",
+   "result": "ended",
+   "checked_at": "2026-12-01T10:54:55+09:00"
+  },
+  {
+   "sale_id": "JL-2026-11-blackfriday-kul",
+   "result": "ended",
+   "checked_at": "2026-12-01T10:54:55+09:00"
+  },
+  {
+   "sale_id": "NH-2026-11-intl-timesale",
+   "result": "ended",
+   "checked_at": "2026-12-01T10:55:05+09:00"
+  },
+  {
+   "sale_id": "NH-2026-11-intl-timesale-kul",
+   "result": "ended",
+   "checked_at": "2026-12-01T10:55:05+09:00"
+  },
+  {
+   "sale_id": "KE-2026-11-america",
+   "result": "ended",
+   "checked_at": "2026-12-01T10:55:30+09:00"
+  }
+ ],
+ "sources": [
+  {
+   "url": "https://www.jal.co.jp/jp/ja/inter/special/sale/se-asia/",
+   "airline": "JL",
+   "market": "JP",
+   "kind": "sale_page",
+   "ok": true
+  },
+  {
+   "url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/",
+   "airline": "NH",
+   "market": "JP",
+   "kind": "sale_page",
+   "ok": true
+  },
+  {
+   "url": "https://www.koreanair.com/contents/promotion/list",
+   "airline": "KE",
+   "market": "JP",
+   "kind": "sale_page",
+   "ok": true
+  },
+  {
+   "url": "https://www.malaysiaairlines.com/jp/ja/promotions/black-friday-travel-deals.html",
+   "airline": "MH",
+   "market": "JP",
+   "kind": "sale_page",
+   "ok": true
+  }
+ ],
+ "hub_legs": [
+  {
+   "market": "JP",
+   "site": "말레이시아항공 공식(일본어, MYR 표시)",
+   "site_type": "airline",
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+   "observed_at": "2026-12-01T11:02:05+09:00",
+   "confidence": "final",
+   "trip": "one-way",
+   "depart_date": "2027-02-14",
+   "segments": [
+    {
+     "carrier": "MH",
+     "flight_no": "MH38",
+     "from": "KUL",
+     "to": "ICN",
+     "depart": "2027-02-14T13:25",
+     "arrive": "2027-02-14T20:55"
+    }
+   ],
+   "price": 4746,
+   "adults": 2,
+   "currency": "MYR",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_kg": 20,
+    "carry_on_kg": 7
+   },
+   "fare_brand": "Economy Value",
+   "change_fee": "수수료+차액",
+   "refund": "유료",
+   "sale_id": "MH-2026-11-blackfriday"
+  },
+  {
+   "market": "JP",
+   "site": "말레이시아항공 공식(일본어, KRW 표시)",
+   "site_type": "airline",
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+   "observed_at": "2026-12-01T11:02:55+09:00",
+   "confidence": "final",
+   "trip": "one-way",
+   "depart_date": "2027-02-11",
+   "segments": [
+    {
+     "carrier": "MH",
+     "flight_no": "MH67",
+     "from": "ICN",
+     "to": "KUL",
+     "depart": "2027-02-11T11:05",
+     "arrive": "2027-02-11T16:45"
+    }
+   ],
+   "price": 1310800,
+   "adults": 2,
+   "currency": "KRW",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_kg": 20,
+    "carry_on_kg": 7
+   },
+   "fare_brand": "Economy Value",
+   "change_fee": "수수료+차액",
+   "refund": "유료",
+   "sale_id": "MH-2026-11-blackfriday"
+  },
+  {
+   "market": "JP",
+   "site": "말레이시아항공 공식(일본어, KRW 표시)",
+   "site_type": "airline",
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+   "observed_at": "2026-12-01T11:03:25+09:00",
+   "confidence": "final",
+   "trip": "one-way",
+   "depart_date": "2027-02-12",
+   "segments": [
+    {
+     "carrier": "MH",
+     "flight_no": "MH39",
+     "from": "ICN",
+     "to": "KUL",
+     "depart": "2027-02-12T00:10",
+     "arrive": "2027-02-12T05:55"
+    }
+   ],
+   "price": 1261400,
+   "adults": 2,
+   "currency": "KRW",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_kg": 20,
+    "carry_on_kg": 7
+   },
+   "fare_brand": "Economy Value",
+   "change_fee": "수수료+차액",
+   "refund": "유료",
+   "sale_id": "MH-2026-11-blackfriday"
+  },
+  {
+   "market": "JP",
+   "site": "말레이시아항공 공식(일본어, MYR 표시)",
+   "site_type": "airline",
+   "source_url": "https://www.malaysiaairlines.com/jp/ja/home.html",
+   "observed_at": "2026-12-01T11:04:45+09:00",
+   "confidence": "final",
+   "trip": "one-way",
+   "depart_date": "2027-02-14",
+   "segments": [
+    {
+     "carrier": "MH",
+     "flight_no": "MH84",
+     "from": "KUL",
+     "to": "PUS",
+     "depart": "2027-02-14T11:00",
+     "arrive": "2027-02-14T18:35"
+    }
+   ],
+   "price": 4458,
+   "adults": 2,
+   "currency": "MYR",
+   "price_includes": {
+    "checked_bag": true,
+    "taxes": true
+   },
+   "baggage_allowance": {
+    "checked_kg": 20,
+    "carry_on_kg": 7
+   },
+   "fare_brand": "Economy Value",
+   "change_fee": "수수료+차액",
+   "refund": "유료"
+  }
+ ],
+ "failures": [
+  {
+   "target": "JAL·ANA·대한항공 TYO-KUL 운임",
+   "reason": "사용자 중단(2026-12-01)으로 미검색"
+  },
+  {
+   "target": "한국 직접 환승 구간 TYO-SEL·TYO-PUS(전 항공사)·SEL-KUL 대한항공",
+   "reason": "사용자 중단으로 미검색 — 직접 환승 조합 미완성"
+  },
+  {
+   "target": "ZIPAIR ICN→NRT 2/15",
+   "reason": "사용자 중단으로 운임 미기록(패키지 선택 화면까지 진행)"
+  },
+  {
+   "target": "AirAsia·Air Premia·Parata Air",
+   "reason": "약관 금지·애매로 검색하지 않음"
+  }
+ ]
+}

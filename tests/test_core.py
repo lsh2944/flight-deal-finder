@@ -133,6 +133,12 @@ class ValidateFareTest(unittest.TestCase):
         self.assertEqual(f["stops"], 0)
         self.assertEqual(f["itinerary_key"], "round|out|2027-02-10|2027-02-15|ZG51/ZG52")
 
+    def test_myr_currency_ok(self):
+        # クアラルンプール発の片道はリンギット表示のみ(2026-12-01 MYR 対応)
+        f = self.v(currency="MYR", price=5016)
+        self.assertEqual(f["currency"], "MYR")
+        self.assertIn("MYR", config.load().settings["fx"]["currencies"])
+
     def test_korea_via_ok(self):
         f = self.v(segments=[seg("7C", "7C1101", "NRT", "ICN", arr="2027-02-10T12:00"),
                              seg("7C", "7C2201", "ICN", "BKK", dep="2027-02-10T16:00")],
@@ -605,7 +611,8 @@ class CarrierCheckTest(LogTestCase):
 
     def test_other_route_does_not_count(self):
         self.run_once({"fares": [fare()], **self.CHECK})
-        plan = prepare.build_plan(self.conn, make_cfg(), {**BASE_PARAMS, "key": "TYO-SEL", "destination": ["ICN"]},
+        # 実ファイルの airlines.toml に依存しない(未登録の路線 = 空の一覧)
+        plan = prepare.build_plan(self.conn, make_cfg([]), {**BASE_PARAMS, "key": "TYO-SEL", "destination": ["ICN"]},
                                   NOW + timedelta(seconds=5), self.tmp)
         self.assertTrue(plan["carrier_check"]["needed"])
 
@@ -663,7 +670,8 @@ class PrepareTest(LogTestCase):
         self.assertFalse(plan["airlines_missing"])
 
     def test_new_route_has_no_airlines(self):
-        plan = prepare.build_plan(self.conn, make_cfg(), {**BASE_PARAMS, "key": "TYO-SEL", "destination": ["ICN"]},
+        # 実ファイルの airlines.toml に依存しない(未登録の路線 = 空の一覧)
+        plan = prepare.build_plan(self.conn, make_cfg([]), {**BASE_PARAMS, "key": "TYO-SEL", "destination": ["ICN"]},
                                   NOW, self.tmp)
         self.assertTrue(plan["airlines_missing"])
 
