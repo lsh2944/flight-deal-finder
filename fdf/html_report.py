@@ -31,17 +31,12 @@ a.btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:n
 padding:6px 12px;font-size:14px;margin:4px 6px 0 0}
 table{border-collapse:collapse;width:100%;background:var(--card);border-radius:10px;overflow:hidden}
 th,td{border:1px solid var(--line);padding:6px 8px;text-align:center;font-size:13px;white-space:nowrap}
-th{background:var(--chip)}td.cal{font-style:italic}td.best{outline:2px solid var(--good);outline-offset:-2px}
+th{background:var(--chip)}td.cal,tr.cal td{font-style:italic}td.best{outline:2px solid var(--good);outline-offset:-2px}
+td.wrap{white-space:normal;min-width:160px;text-align:left}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600;padding:4px 0}
 .scroll{overflow-x:auto}.list li{margin:3px 0}
 .empty{background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:14px;color:var(--muted)}
 """
-
-
-def _heat(total: float, lo: float, hi: float) -> str:
-    """安いほど緑、高いほど赤みの背景(半透明でライト/ダーク両対応)。"""
-    t = 0.0 if hi <= lo else (total - lo) / (hi - lo)
-    hue = 140 - 140 * t
-    return f"background:hsla({hue:.0f},70%,45%,0.18)"
 
 
 def _card(c: dict) -> str:
@@ -60,61 +55,73 @@ def _card(c: dict) -> str:
             f'<ul>{details}</ul>{warns}<div>{links}</div></div>')
 
 
-def _matrix(m: dict, calendar_note: str = "") -> str:
-    if not m["cells"] or not m["rets"]:
-        return ""  # 片道は帰国日がないので表を出さない(出発日別最安で足りる)
-    vals = [v["total"] for v in m["cells"].values()]
-    lo, hi = min(vals), max(vals)
-    head = "".join(f"<th>{escape(r[5:])} 귀국</th>" for r in m["rets"])
-    rows = []
-    for d in m["deps"]:
-        tds = []
-        for r in m["rets"]:
-            cell = m["cells"].get((d, r))
-            if cell is None:
-                tds.append("<td class=\"muted\">–</td>")
-                continue
-            cls = ("cal " if cell["kind"] == "달력" else "") + ("best" if cell["total"] == lo else "")
-            mark = "≈" if cell["kind"] == "달력" else ""
-            tds.append(f'<td class="{cls.strip()}" style="{_heat(cell["total"], lo, hi)}">'
-                       f'{mark}{_yen(cell["total"])}<br><span class="muted">{escape(cell["airline"])}</span></td>')
-        rows.append(f"<tr><th>{escape(d[5:])} 출발</th>{''.join(tds)}</tr>")
-    return (f'<div class="scroll"><table><tr><th>출발 \\ 귀국</th>{head}</tr>{"".join(rows)}</table></div>'
-            '<p class="muted small">진한 초록 = 가장 쌈 · 일반 글씨 = 상세 확인한 총액(수하물 포함) · '
-            f'기울임 ≈ = 달력 최저가 합(같은 항공사, 수하물 별도일 수 있음){escape(calendar_note)}</p>')
+def _link(label: str, url: str, cls: str = "btn") -> str:
+    return f'<a class="{cls}" href="{escape(url)}" target="_blank" rel="noopener">{escape(label)}</a>'
 
 
-def _category(cat: dict, top_n: int, flex_days: int, calendar_note: str = "") -> str:
-    out = [f'<h2>{escape(cat["label"])}</h2>',
-           f'<p class="muted">입력 날짜: <b>{escape(cat["input_label"])}</b></p>',
-           f'<h3>입력 날짜 최저가 TOP {top_n}</h3>']
-    if cat["cards"]:
-        out.append('<div class="cards">' + "".join(_card(c) for c in cat["cards"]) + "</div>")
+def _combo(combo: dict) -> str:
+    """①推奨組み合わせ TOP N(カード)。"""
+    out = [f'<h2>{escape(combo["title"])}</h2>',
+           f'<p class="muted">입력 날짜: <b>{escape(combo["input_label"])}</b></p>',
+           f'<p class="muted small">{escape(combo["desc"])}</p>']
+    if combo["cards"]:
+        out.append('<div class="cards">' + "".join(_card(c) for c in combo["cards"]) + "</div>")
     else:
-        out.append('<div class="empty">입력 날짜에 총액 확인된 일정이 없습니다. 아래 주변 날짜를 참고하세요.</div>')
-    out.append(f"<h3>주변 날짜(±{flex_days}일) — 언제 출발·귀국하면 싼가</h3>")
-    if not cat["matrix"]["cells"]:
-        out.append('<div class="empty">주변 날짜 가격 정보가 없습니다.</div>')
+        out.append(f'<div class="empty">{escape(combo["empty"])}</div>')
+    return "".join(out)
+
+
+def _dir_table(rows: list[dict]) -> str:
+    """片道 TOP の表(②③⑤共通)。"""
+    head = "".join(f"<th>{h}</th>" for h in ("순위", "날짜", "항공편", "시각(현지)", "경로", "총액", "조건", "링크", "주의"))
+    trs = []
+    for i, c in enumerate(rows):
+        cls = ' class="cal"' if c["is_calendar"] else ""
+        warns = "".join(f'<div class="warn">⚠ {escape(w)}</div>' for w in c["warnings"])
+        trs.append(f"<tr{cls}><td>{i + 1}</td><td>{escape(c['date'])}</td><td>{escape(c['flights'])}</td>"
+                   f"<td>{escape(c['times'])}</td><td>{escape(c['path'])}</td><td><b>{escape(c['total'])}</b></td>"
+                   f'<td class="wrap">{escape(c["conditions"])}</td><td>{_link(c["link"][0] + " →", c["link"][1], "small")}</td>'
+                   f'<td class="wrap">{warns}</td></tr>')
+    return f'<div class="scroll"><table><tr>{head}</tr>{"".join(trs)}</table></div>'
+
+
+def _direction(d: dict, empty: str, note: str) -> str:
+    """②出国・③帰国の片道 TOP(入力日程だけ)。"""
+    out = [f'<h2>{escape(d["title"])}</h2>', f'<p class="muted">대상 날짜: {escape(d["window"])}</p>']
+    if not d["rows"]:
+        out.append(f'<div class="empty">{escape(empty)}</div>')
         return "".join(out)
-    chips = "".join(f'<span class="chip">{escape(x)}</span>' for x in cat["cheapest"])
-    out.append(f"<p><b>가장 싼 조합</b><br>{chips}</p>")
-    out.append('<ul class="list">')
-    out.append("<li><b>출발일별 최저</b>: " + escape(" · ".join(cat["by_depart"])) + "</li>")
-    if cat["by_return"]:
-        out.append("<li><b>귀국일별 최저</b>: " + escape(" · ".join(cat["by_return"])) + "</li>")
-    out.append("</ul>")
-    table = _matrix(cat["matrix"], calendar_note)
-    if not table:
-        # 片道は組み合わせ表(とその注記)がないので、≈ の意味と人数倍の注記を一覧の下に出す
-        out.append('<p class="muted small">≈ = 달력 최저가(같은 항공사, 수하물 별도일 수 있음)'
-                   f"{escape(calendar_note)}</p>")
-    out.append(table)
+    out.append(_dir_table(d["rows"]) + f'<p class="muted small">{escape(note)}</p>')
+    return "".join(out)
+
+
+def _neighbor(nb: dict) -> str:
+    """④周辺日程を含む最安組み合わせ(● 確定 / ≈ 推定)。"""
+    out = [f'<h2>{escape(nb["title"])}</h2>', f'<p class="muted">{escape(nb["range"])}</p>']
+    if nb["rows"]:
+        items = "".join(f'<li>{escape(e["text"])} '
+                        + " ".join(_link(lab, u, "small") for lab, u in e["links"]) + "</li>" for e in nb["rows"])
+        out.append(f'<ol class="list">{items}</ol>')
+    else:
+        out.append(f'<div class="empty">{escape(nb["empty"])}</div>')
+    out.append(f'<p class="muted small">{escape(nb["note"])}</p>')
+    return "".join(out)
+
+
+def _by_date(bd: dict, note: str) -> str:
+    """⑤日付別の片道 TOP。日付ごとに <details>(JavaScript なし)、入力日程だけ最初から開く。"""
+    out = [f'<h2>{escape(bd["title"])}</h2>']
+    for b in bd["blocks"]:
+        inner = _dir_table(b["rows"]) if b["rows"] else f'<div class="empty">{escape(bd["empty"])}</div>'
+        out.append(f'<details{" open" if b["open"] else ""}><summary>{escape(b["summary"])}</summary>{inner}</details>')
+    out.append(f'<p class="muted small">{escape(note)}</p>')
     return "".join(out)
 
 
 def render(data: dict) -> str:
-    cats = "".join(_category(c, data["top_n"], data["flex_days"], data.get("calendar_note", ""))
-                   for c in data["categories"])
+    body = _combo(data["combo"])
+    body += "".join(_direction(d, data["no_one_way"], data["direction_note"]) for d in data["directions"])
+    body += _neighbor(data["neighbor"]) + _by_date(data["by_date"], data["direction_note"])
     extra = []
     if data["no_total"]:
         extra.append("<h3>수하물 요금 미확인 등 (총액 비교 불가)</h3><ul class=\"list\">"
@@ -132,7 +139,7 @@ def render(data: dict) -> str:
 <p class="muted">{escape(data["conditions"])}</p>
 <div class="notice">{escape(data["headline"])}<br><span class="muted small">{escape(data["time_cond"])} ·
 가격은 확인 시점 값입니다. 예약 전에 항공사 공식 사이트에서 다시 확인하세요. 특가·시장 가격차 등은 report.md 참고.</span></div>
-{cats}
+{body}
 <h2>기타</h2>
 {"".join(extra)}
 </main></body></html>

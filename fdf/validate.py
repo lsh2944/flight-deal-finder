@@ -404,7 +404,9 @@ def _positive_number(value, field: str) -> float:
 
 
 def validate_pruned(raw: dict) -> dict:
-    """運賃カレンダーの最安(下限)が入力日程の同じ区分の TOP N 最下位の総額以上だったため詳細検索を省略した記録。"""
+    """運賃カレンダーの最安(下限)が推奨組み合わせ TOP N 最下位の総額以上だったため詳細検索を省略した記録。
+
+    片道(category out/back)は、反対方向の確定片道総額 pair_total_jpy(大人 N 人分・円)を下限に足して比べる。"""
     if not isinstance(raw, dict):
         raise ValidationError(f"생략 기록 형식 오류: {raw!r}")
     _require(raw, ["airline", "dates", "lower_bound", "currency", "best_total_jpy", "source_url"], "생략 기록")
@@ -414,6 +416,10 @@ def validate_pruned(raw: dict) -> dict:
     if raw["currency"] not in CURRENCIES:
         raise ValidationError(f"지원하지 않는 통화: {raw['currency']}")
     _check_url(raw["source_url"])
+    category = _category(raw.get("category"))
+    if raw.get("pair_total_jpy") is not None and category not in ("out", "back"):
+        # 反対方向の金額を足すのは片道の省略だけ(往復・旧区分に付いていれば記録の取り違え)
+        raise ValidationError(f"pair_total_jpy 는 category out/back 에만: category={category!r}")
     return {
         "airline": raw["airline"],
         "dates": raw["dates"],
@@ -422,21 +428,29 @@ def validate_pruned(raw: dict) -> dict:
         "best_total_jpy": _positive_number(raw["best_total_jpy"], "best_total_jpy"),
         "source_url": raw["source_url"],
         "note": str(raw.get("note") or ""),
-        "category": _category(raw.get("category")),
+        "category": category,
+        "pair_total_jpy": (None if raw.get("pair_total_jpy") is None
+                           else _positive_number(raw["pair_total_jpy"], "pair_total_jpy")),
     }
 
 
 def _category(v) -> str:
-    """省略記録の区分: direct(直行) / via(韓国経由)。無い記録は旧基準(区分なし 1位)なので None のまま残す。"""
+    """省略記録の区分: round(往復の詳細検索) / out・back(その方向の片道詳細検索)。
+    direct・via は旧形式(直行/韓国経由の区分別 TOP の時代)の記録なので受け付けてそのまま表示する。
+    無い記録は旧基準(区分なし 1位)なので None のまま残す。"""
     if v in (None, ""):
         return None
-    if v not in ("direct", "via"):
-        raise ValidationError(f"category 는 direct/via: {v!r}")
+    if v not in PRUNED_CATEGORIES:
+        raise ValidationError(f"category 는 {'/'.join(PRUNED_CATEGORIES)}: {v!r}")
     return v
 
 
+PRUNED_CATEGORIES = ("round", "out", "back", "direct", "via")
+FARE_BASES = ("one-way", "round-split")
+
+
 def validate_calendar(raw: dict) -> dict:
-    """運賃カレンダーの日別最安(片道1方向)。周辺日程の比較だけに使い、TOP N には入れない。"""
+    """運賃カレンダーの日別最安(片道1方向)。周辺日程の推定(≈)と方向別 TOP(片道運賃基準のみ)に使い、推奨組み合わせ TOP N には入れない。"""
     if not isinstance(raw, dict):
         raise ValidationError(f"달력 항목이 객체가 아님: {raw!r}")
     _require(raw, ["airline", "direction", "date", "price", "currency", "source_url"], "달력")
@@ -454,8 +468,15 @@ def validate_calendar(raw: dict) -> dict:
     booking = raw.get("booking_url")
     if booking is not None:
         _check_url(booking, "booking_url")
+    # one-way = 片道運賃のカレンダー(他社と組み合わせ可) / round-split = 往復検索の中の方向別金額(同じ航空会社どうしだけ)。
+    # 記録のない旧データは round-split とみなす(単独購入できない価格を混ぜない)
+    basis = raw.get("fare_basis")
+    if basis is None:
+        basis = "round-split"
+    elif basis not in FARE_BASES:
+        raise ValidationError(f"fare_basis 는 {'/'.join(FARE_BASES)}: {basis!r}")
     return {
-        "airline": raw["airline"], "direction": raw["direction"], "date": d.isoformat(),
+        "airline": raw["airline"], "direction": raw["direction"], "date": d.isoformat(), "fare_basis": basis,
         "price": _positive_number(raw["price"], "price"), "currency": raw["currency"], "stops": stops,
         "taxes_included": raw.get("taxes_included") if isinstance(raw.get("taxes_included"), bool) else None,
         "bag_included": raw.get("bag_included") if isinstance(raw.get("bag_included"), bool) else None,

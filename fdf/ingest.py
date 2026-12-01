@@ -139,27 +139,31 @@ def carrier_check_of(payload: dict, reject) -> list[str] | None:
     return urls
 
 
-def normalize_pruned(payload: dict, to_jpy, reject, adults: int = 1) -> list[dict]:
+def normalize_pruned(payload: dict, to_jpy, reject, adults: int = 1, trip: str = "round") -> list[dict]:
     """下限による省略記録を検証・円換算する。不正な項目だけ拒否し、実行は止めない。
 
-    lower_bound はカレンダーの大人 1 人分なので、総額(大人 N 人分)と比べる lower_jpy は ×N で保存する。"""
+    lower_bound はカレンダーの大人 1 人分なので、総額(大人 N 人分)と比べる lower_jpy は ×N で保存する。
+    片道の省略(out/back)は反対方向の確定片道総額 pair_total_jpy(大人 N 人分・円)も足す。"""
     out = []
     for raw in as_items(payload, "pruned", reject):
         ref = str(raw.get("airline", "?")) if isinstance(raw, dict) else "?"
         try:
             p = validate_pruned(raw)
+            if trip == "one-way" and p["pair_total_jpy"] is not None:
+                # 片道旅程は反対方向と組み合わせないので、反対方向の金額を足した下限は記録の取り違え
+                raise ValidationError("편도 노선의 생략 기록에는 pair_total_jpy 를 넣지 않음")
         except (ValidationError, TypeError, AttributeError, KeyError, ValueError) as e:
             reject("생략 기록", ref, str(e))
             continue
         per_person, _ = to_jpy(p["lower_bound"], p["currency"])
-        p["lower_jpy"] = None if per_person is None else per_person * adults
+        p["lower_jpy"] = None if per_person is None else per_person * adults + (p["pair_total_jpy"] or 0)
         out.append(p)
     return out
 
 
 def preview(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
             fx_fetcher: fx.Fetcher | None = None) -> dict:
-    """results.json を検証して仮の TOP N と最終確認対象を返す。DB のセール・ファイルは変更しない(為替キャッシュのみ)。"""
+    """results.json を検証して仮の推奨組み合わせ TOP N・方向別 TOP・最終確認対象を返す。DB のセール・ファイルは変更しない(為替キャッシュのみ)。"""
     log_dir = Path(log_dir)
     route = load_route(cfg, log_dir)
     payload = _read_results(log_dir)
@@ -167,19 +171,21 @@ def preview(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     to_jpy, fx_notes = sales.make_converter(conn, cfg, now.date(), fx_fetcher)
     fares, duplicates = normalize_fares(payload, route, now, cfg.settings["retention"]["snippet_max_age_days"],
                                         to_jpy, lambda k, r, why: rejected.append((k, r, why)))
+    calendar = normalize_calendar(payload, to_jpy, lambda k, r, why: rejected.append((k, r, why)))
     rep = cfg.settings["report"]
     passing = report.rank(fares, route)
-    top = passing[: rep["top_n"]]
-    targets = [c for c in top if not c.final][: rep["verify_top_n"]]
-    views = vw.build(passing, [], route, log_dir, rep["top_n"])
+    all_cands = report.build_candidates([r for r in fares if r["total_jpy"] is not None], route)
+    views = vw.build(passing, fares, calendar, route, log_dir, rep["top_n"], report.direction_top_n(rep), all_cands)
+    combo = views["top"]
+    targets = [c for c in combo if not c.final][: rep["verify_top_n"]]
     return {
-        "top": [report.describe(i + 1, c, route) for i, c in enumerate(top)],
-        # 入力日程の区分別 TOP N(5位の総額 = カレンダー下限で詳細検索を省略する基準。5件未満なら省略しない)
-        "input_top": {cat: {"label": v["label"], "count": len(v["top"]),
-                            "skip_threshold_jpy": v["top"][-1].total if len(v["top"]) >= rep["top_n"] else None,
-                            "items": [report.describe(i + 1, c, route) for i, c in enumerate(v["top"])]}
-                      for cat, v in views.items()},
-        "verify_targets": [report.describe(top.index(c) + 1, c, route) for c in targets],
+        # ①推奨組み合わせ TOP N(入力日程・確定価格のみ)。N 位の総額 = カレンダー下限で詳細検索を省略する基準(N 件未満なら null = 省略しない)
+        "combo_top": [report.describe(i + 1, c, route) for i, c in enumerate(combo)],
+        "combo_threshold_jpy": combo[-1].total if len(combo) >= rep["top_n"] else None,
+        "out_top": [report.describe_row(i + 1, row, route) for i, row in enumerate(views["out"]["rows"])],
+        "back_top": ([] if views["back"] is None
+                     else [report.describe_row(i + 1, row, route) for i, row in enumerate(views["back"]["rows"])]),
+        "verify_targets": [report.describe(combo.index(c) + 1, c, route) for c in targets],
         "rejected": rejected, "duplicates": duplicates, "fx_notes": fx_notes,
     }
 
@@ -204,7 +210,7 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     # 運賃(この実行フォルダにだけ保存)
     fares, duplicates = normalize_fares(payload, route, now, ret["snippet_max_age_days"], to_jpy, reject)
 
-    pruned = normalize_pruned(payload, to_jpy, reject, route.adults)
+    pruned = normalize_pruned(payload, to_jpy, reject, route.adults, route.trip)
     calendar = normalize_calendar(payload, to_jpy, reject)
     carrier_sources = carrier_check_of(payload, reject)
 

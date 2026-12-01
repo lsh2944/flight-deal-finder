@@ -50,12 +50,45 @@ def section(text, title):
     return text.split("## " + title)[1].split("\n## ")[0]
 
 
-def direct_top(text):
-    return section(text, "✅ 직항 — 입력 날짜 최저가 TOP")
+def combo(text):
+    """①推奨組み合わせ節(表と詳細)。"""
+    return section(text, "① 추천")
 
 
-def via_top(text):
-    return section(text, "🔁 한국 경유 — 입력 날짜 최저가 TOP")
+def combo_table(text):
+    """①推奨組み合わせの表だけ(### 상세 より前)。"""
+    return combo(text).split("### 상세")[0]
+
+
+def out_top(text):
+    """②出国の片道 TOP(入力日程だけ)。"""
+    return section(text, "② 출국 편도 TOP")
+
+
+def back_top(text):
+    """③帰国の片道 TOP(入力日程だけ)。"""
+    return section(text, "③ 귀국 편도 TOP")
+
+
+def nearby(text):
+    """④周辺日程を含む最安組み合わせ(● 確定 / ≈ 推定)。"""
+    return section(text, "④ 주변 날짜 포함")
+
+
+def nearby_lines(text):
+    """④の順位付きの行(先頭の「N. 」を除く)。"""
+    import re
+    return [re.sub(r"^\d+\. ", "", ln) for ln in nearby(text).splitlines() if re.match(r"^\d+\. ", ln)]
+
+
+def by_date(text):
+    """⑤日付別の片道 TOP 全体。"""
+    return section(text, "⑤ 날짜별")
+
+
+def date_block(text, heading_start):
+    """⑤の「### {heading_start}…」ブロック(次の ### まで)。"""
+    return by_date(text).split("### " + heading_start)[1].split("\n### ")[0]
 
 
 def fare(**kw):
@@ -261,7 +294,7 @@ class ReportTest(LogTestCase):
         _, text, _ = self.run_once({"fares": [fare(depart_date="2027-02-20", return_date="2027-02-24")]},
                                    now=NOW + timedelta(seconds=1), depart_start="2027-02-20", depart_end="2027-02-20",
                                    stay_min_nights=3, stay_max_nights=5)
-        top = direct_top(text)
+        top = combo(text)
         self.assertIn("¥58,000", top)
         self.assertNotIn("¥18,000", top)
         self.assertIn("같은 조건의 이전 검색 없음", text)
@@ -281,9 +314,9 @@ class ReportTest(LogTestCase):
         ]
         _, text, _ = self.run_once({"fares": fares})
         self.assertIn("한국 사이트 ¥45,000", text)
-        self.assertIn("| 1 | ¥30,000 |", via_top(text))
-        self.assertIn("| 1 | ¥53,000 |", direct_top(text))
-        self.assertNotIn("¥30,000", direct_top(text))
+        top = combo_table(text)                       # 直行/経由を分けず総額順に混ぜる
+        self.assertIn("| 1 | ¥30,000 |", top)
+        self.assertIn("| 2 | ¥53,000 |", top)
 
     def test_route_marks_and_connection_schedule(self):
         fares = [
@@ -297,8 +330,8 @@ class ReportTest(LogTestCase):
                  price=40000, baggage_fee=5000),
         ]
         _, text, _ = self.run_once({"fares": fares})
-        self.assertIn("| ✅ 직항 |", direct_top(text))
-        top = via_top(text)
+        top = combo_table(text)
+        self.assertIn("| ✅ 직항 |", top)
         self.assertIn("| 🔁 환승(ICN) |", top)
         self.assertIn("가는 편 02-10 NRT 09:00→ICN 11:30 · ICN 대기 2시간30분 · ICN 14:00→BKK 18:00", top)
         self.assertIn("오는 편 02-15 BKK→ICN 시각 미확인 · ICN 대기 미확인 · ICN→NRT 시각 미확인", top)
@@ -310,9 +343,10 @@ class ReportTest(LogTestCase):
         log_dir = pathlib.Path(plan["log_dir"])
         (log_dir / "results.json").write_text(json.dumps({"fares": [fare()]}), encoding="utf-8")
         out = ingest.preview(self.conn, cfg, log_dir, NOW, fake_fx)
-        self.assertEqual(out["top"][0]["path"], "✅ 직항")
-        self.assertEqual(out["input_top"]["direct"]["count"], 1)
-        self.assertIsNone(out["input_top"]["direct"]["skip_threshold_jpy"])  # 5件未満は省略しない
+        self.assertEqual(out["combo_top"][0]["path"], "✅ 직항")
+        self.assertEqual(len(out["combo_top"]), 1)
+        self.assertIsNone(out["combo_threshold_jpy"])  # 5件未満は省略しない
+        self.assertNotIn("input_top", out)
 
     def test_wait_text(self):
         from fdf import report
@@ -345,7 +379,7 @@ class ReportTest(LogTestCase):
         pruned = [{"airline": "ZG", "dates": "2027-02-10", "lower_bound": 55000, "currency": "JPY",
                    "best_total_jpy": 50000, "source_url": "https://example.com/z", "category": "direct"}]  # 当時の1位50000, 最終1位58000
         _, text, _ = self.run_once({"fares": [fare()], "pruned": pruned})
-        self.assertIn("⚠ 입력 날짜 TOP 5 후보가 1건뿐 — 이 항공사가 목록에 들 수 있었음", text)
+        self.assertIn("⚠ 추천 조합 TOP 5 후보가 1건뿐 — 이 항공사가 목록에 들 수 있었음", text)
         # 5件そろっていれば最終5位と比べる
         fares = [fare(price=50000 + i * 1000) for i in range(5)]                     # 総額 58,000〜62,000
         pruned = [{"airline": "VZ", "dates": "2027-02-10", "lower_bound": 61000, "currency": "JPY",
@@ -361,10 +395,13 @@ class ReportTest(LogTestCase):
                  segments=[seg("ZG", "ZG52", "BKK", "NRT")], return_segments=None, price=25000, baggage_fee=3000),
         ]
         _, text, _ = self.run_once({"fares": fares})
-        self.assertIn("| 1 | ¥51,000 | 편도+편도 |", text)
-        self.assertIn("| 2 | ¥58,000 | 왕복 |", text)
-        self.assertNotIn("| ¥23,000 | 편도", text)
-        self.assertIn("[ZIPAIR](https://example.com/a) + [ZIPAIR](https://example.com/a)", text)
+        top = combo_table(text)
+        self.assertIn("| 1 | ¥51,000 | 편도+편도 ⚠ 항공권 2장(변경·환불·수하물 따로) |", top)
+        self.assertIn("| 2 | ¥58,000 | 왕복 |", top)
+        self.assertNotIn("¥23,000", top)                  # 片道1枚だけは①に出ない(②③に出る)
+        self.assertIn("[ZIPAIR](https://example.com/a) + [ZIPAIR](https://example.com/a)", top)
+        self.assertIn("| ¥23,000 |", out_top(text))
+        self.assertIn("| ¥28,000 |", back_top(text))
 
 
 class TimeFilterTest(LogTestCase):
@@ -386,8 +423,8 @@ class TimeFilterTest(LogTestCase):
                  return_segments=[seg("TG", "TG2", "BKK", "NRT")], price=45000),  # 時刻不明
         ]
         _, text, _ = self.run_once({"fares": fares}, out_depart_window=["08:00", "12:00"])
-        top = direct_top(text)
-        self.assertIn("조건 밖 1건 제외", text.split("## ✅")[0])
+        top = combo(text)
+        self.assertIn("조건 밖 1건 제외", text.split("## ①")[0])
         self.assertIn("| 1 | ¥68,000 | 왕복 | ZG ZG51/ZG52", top)
         self.assertNotIn("JL707", text.split("## 수하물")[0])
         unknown = text.split("## 시각 미확인")[1].split("##")[0]
@@ -403,7 +440,7 @@ class InputDatesViewTest(LogTestCase):
     PARAMS = dict(depart_start="2027-02-11", depart_end="2027-02-11", return_date_base="2027-02-14",
                   flex_days=1, stay_min_nights=2, stay_max_nights=4)
 
-    def test_top_is_input_dates_and_nearby_matrix(self):
+    def test_top_is_input_dates_and_nearby_estimates(self):
         fares = [
             fare(depart_date="2027-02-11", return_date="2027-02-14", price=60000,
                  booking_url="https://example.com/book?d=2027-02-11"),                       # 入力日程 68,000
@@ -422,21 +459,24 @@ class InputDatesViewTest(LogTestCase):
              "source_url": "https://example.com/cal"},                                         # 不正 → 拒否
         ]
         summary, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **self.PARAMS)
-        top = direct_top(text).split("### ✅ 직항 — 주변 날짜")[0]
+        top = combo_table(text)
         self.assertIn("입력 날짜: 2027-02-11 출발 · 2027-02-14 귀국 (3박)", top)
-        self.assertIn("| 1 | ¥68,000 |", top)
-        self.assertNotIn("¥58,000", top)
+        self.assertIn("| 1 | ¥49,000 |", top)                        # 経由も同じ表で総額順
+        self.assertIn("| 2 | ¥68,000 |", top)
+        self.assertNotIn("¥58,000", top)                              # 入力日程外の確定運賃は①に入らない
         self.assertIn("[ZIPAIR](https://example.com/book?d=2027-02-11)", top)
-        self.assertIn("| 1 | ¥49,000 |", via_top(text))
-        near = section(text, "✅ 직항 — 입력 날짜 최저가 TOP").split("### ✅ 직항 — 주변 날짜")[1]
-        self.assertIn("가장 싼 조합: 02-10 출발 · 02-13 귀국 (3박) ¥58,000 ZG", near)
-        self.assertIn("02-10 ¥58,000 (입력 날짜 대비 −¥10,000)", near)
-        self.assertIn("≈¥100,000 ZG", near)
+        near = nearby(text)
+        # fare_basis のない旧カレンダーは往復内訳扱い → 同じ航空会社どうしだけ合算
+        self.assertIn("02-12 출발 · 02-15 귀국 (3박) ≈¥100,000", near)
+        self.assertIn("ZG 달력·왕복 내역 02-12 ≈¥70,000", near)
+        self.assertIn("(입력 날짜 1위 대비 +¥51,000)", near)
+        self.assertNotIn("≈¥100,000", top)                            # 推定は TOP に混ぜない
         self.assertEqual(len(summary["calendar"]), 2)
+        self.assertEqual({e["fare_basis"] for e in summary["calendar"]}, {"round-split"})
         self.assertTrue(any(k == "달력" for k, _, _ in summary["rejected"]))
         html = (log_dir / "report.html").read_text(encoding="utf-8")
-        for needle in ("입력 날짜 최저가 TOP 5", "🔁 한국 경유", "예약 →", "https://example.com/book?d=2027-02-11",
-                       "≈¥100,000", "02-10 출발 · 02-13 귀국"):
+        for needle in ("① 추천 조합 TOP 5", "예약 →", "https://example.com/book?d=2027-02-11",
+                       "≈¥100,000", "02-12 출발 · 02-15 귀국", "② 출국 편도 TOP 10", "③ 귀국 편도 TOP 10", "④ 주변 날짜 포함", "⑤ 날짜별 편도 TOP 10"):
             self.assertIn(needle, html)
 
 
@@ -453,7 +493,7 @@ class ReviewFixesTest(LogTestCase):
                  fare(depart_date="2027-02-08", return_date="2027-02-09", price=55000),   # 入力日程(1泊)
                  fare(depart_date="2027-02-07", return_date="2027-02-10", price=40000)]   # 帰国日が違う → 周辺
         summary, text, _ = self.run_once({"fares": fares}, **params)
-        top = direct_top(text).split("### ✅ 직항 — 주변 날짜")[0]
+        top = combo_table(text)
         self.assertIn("입력 날짜: 2027-02-06~2027-02-08 출발 · 2027-02-09 귀국", top)
         self.assertIn("| 1 | ¥63,000 |", top)
         self.assertIn("| 2 | ¥68,000 |", top)
@@ -469,13 +509,15 @@ class ReviewFixesTest(LogTestCase):
                                    depart_end="2027-02-10", flex_days=1)
         self.assertNotIn("¥2,000", text)
 
-    def test_one_way_html_has_no_matrix_and_bad_booking_url_rejected(self):
+    def test_one_way_html_has_no_return_section_and_bad_booking_url_rejected(self):
         fares = [fare(trip="one-way", return_date=None, return_segments=None),
                  fare(trip="one-way", return_date=None, return_segments=None, price=40000,
                       booking_url="javascript:alert(1)")]
         summary, text, log_dir = self.run_once({"fares": fares}, trip="one-way")
         html = (log_dir / "report.html").read_text(encoding="utf-8")
-        self.assertNotIn("<table>", html)
+        self.assertNotIn("출발 \\ 귀국", html)       # 組み合わせ表は廃止
+        self.assertNotIn("③ 오는 편", html)             # 片道旅程は③なし
+        self.assertIn("① 추천 TOP 5 (편도)", html)
         self.assertNotIn('href="javascript', html)  # 拒否理由の文字列には残るがリンクにはならない
         self.assertIn("booking_url 이 URL 이 아님", " ".join(why for _, _, why in summary["rejected"]))
 
@@ -487,7 +529,7 @@ class ReviewFixesTest(LogTestCase):
         fares = json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))
         text, best, html = report.build_from_log(self.conn, cfg, route, log_dir, fares, [], [], NOW)
         self.assertEqual(best, 58000)
-        self.assertIn("입력 날짜 최저가 TOP", html)
+        self.assertIn("① 추천 조합 TOP 5", html)
 
 
 class MalformedInputTest(LogTestCase):
@@ -656,7 +698,7 @@ class AccuracyTest(LogTestCase):
                  price=50000, baggage_fee=None, baggage_allowance={"checked_pieces": 0, "carry_on_kg": 7}),
         ]
         _, text, _ = self.run_once({"fares": fares})
-        top = direct_top(text)
+        top = combo_table(text)
         self.assertIn("| 1 | ¥58,000 | 왕복 | JL JL707/JL708", top)  # 同額なら最終確認が上
         self.assertIn("최종 확인 · Economy Special · 위탁 23kg×2 · 기내 10kg · 변경 ¥10,000 · 환불 불가", top)
         self.assertIn("검색 화면 · 위탁 23kg×2", top)
@@ -678,8 +720,10 @@ class AccuracyTest(LogTestCase):
             {"sale_id": "x", "airline": "ZG", "name": "s", "market": "JP", "sale_start": "2026-11-20",
              "source_url": "https://e.com/s", "verified_at": "2026-11-29T10:00:00+09:00"}]}), encoding="utf-8")
         p = ingest.preview(self.conn, make_cfg(), log_dir, NOW, fake_fx)
-        self.assertEqual([t["rank"] for t in p["top"]], [1, 2, 3, 4, 5])
-        self.assertTrue(p["top"][0]["final"])
+        self.assertEqual([t["rank"] for t in p["combo_top"]], [1, 2, 3, 4, 5])
+        self.assertTrue(p["combo_top"][0]["final"])
+        self.assertEqual(p["combo_threshold_jpy"], 98000)                # 5位の総額(90,000 + 手荷物 8,000)
+        self.assertEqual((p["out_top"], p["back_top"]), ([], []))
         self.assertEqual([t["rank"] for t in p["verify_targets"]], [2, 3, 4])  # 最終確認済み(1位)を除く上位3件
         self.assertEqual(sorted(x.name for x in log_dir.iterdir()), ["params.json", "results.json"])
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM sales").fetchone()[0], 0)
@@ -820,8 +864,8 @@ class AdultsTest(LogTestCase):
         self.assertIn("성인 1명 ≠ 이번 실행 성인 2명", reasons)
         self.assertIn("adults 누락", reasons)
         self.assertIn("왕복, 성인 2명,", text.split("\n## ")[0])
-        self.assertIn("| 1 | ¥116,000 (1인 ¥58,000) | 왕복 |", direct_top(text))
-        self.assertIn("**1위 ¥116,000 (1인 ¥58,000) —", direct_top(text))
+        self.assertIn("| 1 | ¥116,000 (1인 ¥58,000) | 왕복 |", combo(text))
+        self.assertIn("**1위 ¥116,000 (1인 ¥58,000) —", combo(text))
         self.assertNotIn("목표가", text)                                     # 目標価格は合計と比べる(1人分ではない)
         html = (log_dir / "report.html").read_text(encoding="utf-8")
         self.assertIn("성인 2명", html)
@@ -830,7 +874,7 @@ class AdultsTest(LogTestCase):
     def test_one_adult_report_has_no_per_person(self):
         _, text, log_dir = self.run_once({"fares": [fare()]})
         self.assertIn("왕복, 성인 1명,", text)
-        self.assertIn("| 1 | ¥58,000 | 왕복 |", direct_top(text))
+        self.assertIn("| 1 | ¥58,000 | 왕복 |", combo(text))
         self.assertNotIn("1인 ¥", text)
         self.assertIn("성인 1명", (log_dir / "report.html").read_text(encoding="utf-8"))
 
@@ -844,10 +888,10 @@ class AdultsTest(LogTestCase):
              "source_url": "https://example.com/cal"},
         ]
         _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **params)
-        near = section(text, "✅ 직항 — 입력 날짜 최저가 TOP").split("### ✅ 직항 — 주변 날짜")[1]
-        self.assertIn("≈¥200,000 ZG", near)                       # (70,000 + 30,000) × 2
+        near = nearby(text)
+        self.assertIn("≈¥200,000", near)                          # (70,000 + 30,000) × 2
         self.assertNotIn("≈¥100,000", near)
-        self.assertIn("●¥136,000 ZG", near)                       # 詳細確認は合計のまま
+        self.assertIn("| 1 | ¥136,000 (1인 ¥68,000) |", combo_table(text))   # 詳細確認は合計のまま
         self.assertIn("× 성인 2명", near)
         html = (log_dir / "report.html").read_text(encoding="utf-8")
         self.assertIn("≈¥200,000", html)
@@ -912,8 +956,8 @@ class AdultsTest(LogTestCase):
         self.assertIn("| ¥60,000 (1인 30,000 JPY × 2명) | ¥58,000 |", sec)
         self.assertNotIn("¥120,000", sec)                         # 30,000 × 2 × 2 にならない
         self.assertNotIn("하한이 당시 기준보다 낮음", sec)
-        near = section(text, "✅ 직항 — 입력 날짜 최저가 TOP").split("### ✅ 직항 — 주변 날짜")[1]
-        self.assertIn("≈¥200,000 ZG", near)                       # (70,000 + 30,000) × 2
+        near = nearby(text)
+        self.assertIn("≈¥200,000", near)                          # (70,000 + 30,000) × 2
         self.assertNotIn("≈¥400,000", near)
         html = (log_dir / "report.html").read_text(encoding="utf-8")
         self.assertIn("달력 하한 ¥60,000 (1인 30,000 JPY × 2명) ≥ 기준 ¥58,000", html)
@@ -923,30 +967,32 @@ class AdultsTest(LogTestCase):
     def test_one_way_calendar_multiplied_and_note_in_html(self):
         fares = [fare(adults=2, trip="one-way", return_date=None, return_segments=None, price=50000)]   # 2人 58,000
         calendar = [{"airline": "ZG", "direction": "out", "date": "2027-02-12", "price": 30000, "currency": "JPY",
-                     "source_url": "https://example.com/cal"}]
+                     "fare_basis": "one-way", "source_url": "https://example.com/cal"},
+                    {"airline": "VZ", "direction": "out", "date": "2027-03-02", "price": 20000, "currency": "JPY",
+                     "fare_basis": "one-way", "source_url": "https://example.com/vz"}]   # 入力範囲外(±3日)
         _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, trip="one-way", adults=2)
-        near = section(text, "✅ 직항 — 입력 날짜 최저가 TOP").split("### ✅ 직항 — 주변 날짜")[1]
-        self.assertIn("02-12 ≈¥60,000", near)                     # 1人 30,000 × 2
-        self.assertNotIn("≈¥30,000", near)
-        self.assertIn("× 성인 2명", near)
+        out = out_top(text)
+        self.assertIn("| 02-12 | ZG (달력) | 시각 미확인 | ✅ 직항 | ≈¥60,000 (1인 ¥30,000) |", out)   # 1人 30,000 × 2
+        self.assertIn("1인 ¥30,000 × 2명", out)
+        self.assertNotIn("≈¥30,000", out)
+        self.assertIn("03-02 출발 ≈¥40,000", nearby(text))           # 入力日程外だけが周辺推定
+        self.assertNotIn("③", text)
         html = (log_dir / "report.html").read_text(encoding="utf-8")
-        self.assertNotIn("<table>", html)                         # 片道は組み合わせ表なし
-        self.assertIn("02-12 ≈¥60,000", html)
-        self.assertIn("≈ = 달력 최저가(같은 항공사, 수하물 별도일 수 있음) × 성인 2명", html)
-        # 1 人なら人数注記は付かない(≈ の説明だけ)
-        _, _, one = self.run_once({"fares": [fare(trip="one-way", return_date=None, return_segments=None)],
-                                   "calendar": calendar}, now=NOW + timedelta(seconds=1), trip="one-way")
-        html1 = (one / "report.html").read_text(encoding="utf-8")
-        self.assertIn("≈ = 달력 최저가(같은 항공사, 수하물 별도일 수 있음)</p>", html1)
-        self.assertNotIn("× 성인", html1)
+        self.assertIn("≈¥60,000", html)
+        self.assertIn("≈ 추정 = 달력 최저가로 만든 추정 × 성인 2명", html)
+        # 1 人なら人数注記は付かない
+        _, text1, one = self.run_once({"fares": [fare(trip="one-way", return_date=None, return_segments=None)],
+                                       "calendar": calendar}, now=NOW + timedelta(seconds=1), trip="one-way")
+        self.assertIn("≈¥30,000", out_top(text1))
+        self.assertNotIn("× 성인", (one / "report.html").read_text(encoding="utf-8"))
 
-    def test_round_html_calendar_note_only_under_matrix(self):
+    def test_round_html_notes_per_section(self):
         params = dict(InputDatesViewTest.PARAMS, adults=2)
         fares = [fare(adults=2, depart_date="2027-02-11", return_date="2027-02-14", price=120000, baggage_fee=16000)]
         _, _, log_dir = self.run_once({"fares": fares}, **params)
         html = (log_dir / "report.html").read_text(encoding="utf-8")
-        self.assertEqual(html.count("× 성인 2명"), 1)              # 往復は表の注記にだけ出る(重複しない)
-        self.assertNotIn("≈ = 달력 최저가(", html)
+        self.assertEqual(html.count("≈ 추정 = 달력 최저가로 만든 추정 × 성인 2명"), 1)   # 推定の注記は④の下に 1 回
+        self.assertEqual(html.count("이 방향의 편도 운임 기록이 없습니다"), 2)           # ②③とも片道記録なし
 
     def test_make_route_rejects_string_adults(self):
         # 文字列を数値にするのは CLI 入口(prepare.parse_adults)だけ。params.json は prepare が int で書くので
@@ -954,6 +1000,442 @@ class AdultsTest(LogTestCase):
         with self.assertRaisesRegex(ValueError, "1 이상의 정수"):
             route_of(adults="2")
         self.assertEqual(route_of(adults=2).adults, 2)
+
+
+def ow(direction, day, carrier="ZG", price=20000, bag=3000, **kw):
+    """片道運賃(往路 NRT→BKK / 復路 BKK→NRT)。"""
+    a, b = ("NRT", "BKK") if direction == "out" else ("BKK", "NRT")
+    segs = kw.pop("segments", None) or [seg(carrier, f"{carrier}{1 if direction == 'out' else 2}", a, b)]
+    return fare(trip="one-way", depart_date=day, return_date=None, segments=segs, return_segments=None,
+                price=price, baggage_fee=bag, site=kw.pop("site", carrier), **kw)
+
+
+def cal(airline, direction, day, price, basis=None, **kw):
+    e = {"airline": airline, "direction": direction, "date": day, "price": price, "currency": "JPY",
+         "source_url": f"https://example.com/{airline}-{direction}"}
+    if basis is not None:
+        e["fare_basis"] = basis
+    e.update(kw)
+    return e
+
+
+class MixedAirlineTest(LogTestCase):
+    """往路・復路で航空会社を混ぜる: ①推奨組み合わせ、≈周辺推定、②③片道 TOP、省略区分。"""
+    PARAMS = InputDatesViewTest.PARAMS   # 出発 2/11・帰国 2/14・±1日 → 往路 2/10~2/12・復路 2/13~2/15
+
+    def round_fare(self, price=60000, **kw):
+        return fare(depart_date="2027-02-11", return_date="2027-02-14", price=price, **kw)
+
+    def test_cross_airline_one_way_combo_beats_round_fare(self):
+        fares = [self.round_fare(),                                                  # 往復 68,000
+                 ow("out", "2027-02-11", "JL", 25000),                                # 28,000
+                 ow("back", "2027-02-14", "VZ", 30000)]                               # 33,000
+        _, text, log_dir = self.run_once({"fares": fares}, **self.PARAMS)
+        top = combo_table(text)
+        self.assertIn("| 1 | ¥61,000 | 편도+편도 ⚠ 항공권 2장(변경·환불·수하물 따로) | JL JL1 + VZ VZ2 |", top)
+        self.assertIn("| 2 | ¥68,000 | 왕복 | ZG ZG51/ZG52 |", top)
+        self.assertIn("[JL](https://example.com/a) + [VZ](https://example.com/a)", top)
+        self.assertIn("**1위 ¥61,000 — JL JL1 + VZ VZ2** (✅ 직항 + ✅ 직항) ⚠ 항공권 2장", combo(text))
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertIn("편도+편도 ⚠ 항공권 2장(변경·환불·수하물 따로)", html)
+        p = ingest.preview(self.conn, make_cfg(), log_dir, NOW, fake_fx)
+        self.assertEqual(p["combo_top"][0]["kind"], "편도+편도 ⚠ 항공권 2장(변경·환불·수하물 따로)")
+        self.assertEqual([t["rank"] for t in p["verify_targets"]], [1, 2])    # 最終確認されていない上位
+
+    def test_round_fare_ranks_first_when_cheaper(self):
+        fares = [self.round_fare(price=40000),                                       # 48,000
+                 ow("out", "2027-02-11", "JL", 25000), ow("back", "2027-02-14", "VZ", 30000)]
+        _, text, _ = self.run_once({"fares": fares}, **self.PARAMS)
+        top = combo_table(text)
+        self.assertIn("| 1 | ¥48,000 | 왕복 |", top)
+        self.assertIn("| 2 | ¥61,000 | 편도+편도 ⚠ 항공권 2장", top)
+
+    def test_estimates_separate_and_pairing_rules(self):
+        fares = [self.round_fare(), ow("out", "2027-02-11", "JL", 25000)]            # 往復 68,000 / JL 片道 28,000
+        calendar = [
+            cal("ZG", "out", "2027-02-10", 20000, "round-split"),
+            cal("JL", "back", "2027-02-13", 10000, "round-split"),   # 他社の往復内訳とは組まない
+            cal("ZG", "back", "2027-02-13", 25000, "round-split"),   # ZG+ZG = 45,000
+            cal("AK", "out", "2027-02-12", 15000, "one-way"),
+            cal("VZ", "back", "2027-02-15", 16000, "one-way"),       # AK+VZ = 31,000(他社の片道どうし)
+        ]
+        _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **self.PARAMS)
+        lines = nearby_lines(text)
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(lines[0].startswith("≈ 추정 02-12 출발 · 02-15 귀국 (3박) ≈¥31,000 — [AK 달력 02-12 ≈¥15,000]"))
+        self.assertIn("⚠ 항공권 2장", lines[0])
+        self.assertIn("(입력 날짜 1위 대비 −¥37,000)", lines[0])
+        # 片道カレンダー + 確定片道(JL 2/11 28,000)
+        self.assertTrue(lines[1].startswith("≈ 추정 02-11 출발 · 02-15 귀국 (4박) ≈¥44,000 — [JL JL1 02-11 ¥28,000]"))
+        self.assertTrue(lines[2].startswith("≈ 추정 02-10 출발 · 02-13 귀국 (3박) ≈¥45,000 — [ZG 달력·왕복 내역 02-10"))
+        # 入力日程の確定も④に入る(①と重複して見えてよい)
+        self.assertTrue(lines[3].startswith("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000 — 왕복"))
+        self.assertTrue(lines[3].endswith("(입력 날짜)"))
+        near = nearby(text)
+        self.assertNotIn("≈¥30,000", near)          # ZG 往路(往復内訳) + JL 復路(往復内訳) は組まない
+        self.assertNotIn("02-12 출발 · 02-13 귀국", near)   # 片道カレンダーと往復内訳も組まない
+        top = combo_table(text)
+        self.assertNotIn("¥31,000", top)            # 推定は ① に混ぜない
+        self.assertIn("| 1 | ¥68,000 | 왕복 |", top)
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertIn("02-12 출발 · 02-15 귀국 (3박) ≈¥31,000", html)
+
+    def test_old_calendar_without_fare_basis_is_round_split(self):
+        from fdf import report, views
+        self.assertEqual(views.fare_basis({}), "round-split")
+        _, _, log_dir = self.run_once({"fares": [self.round_fare()]}, **self.PARAMS)
+        cfg = make_cfg()
+        route = ingest.load_route(cfg, log_dir)
+        fares = json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))
+        old = [  # 旧 summary.json の calendar(fare_basis なし)
+            {"airline": "ZG", "direction": "out", "date": "2027-02-10", "price": 20000, "currency": "JPY", "stops": 0,
+             "price_jpy": 20000, "source_url": "https://example.com/z", "booking_url": None},
+            {"airline": "JL", "direction": "back", "date": "2027-02-13", "price": 10000, "currency": "JPY", "stops": 0,
+             "price_jpy": 10000, "source_url": "https://example.com/j", "booking_url": None}]
+        text, _, _ = report.build_from_log(self.conn, cfg, route, log_dir, fares, [], [], NOW, calendar=old)
+        lines = nearby_lines(text)
+        self.assertEqual(len(lines), 1)                                # 入力日程の確定だけ(他社の往復内訳は組まない)
+        self.assertTrue(lines[0].startswith("● 확정"))
+        self.assertIn("편도 운임 기록이 없습니다", out_top(text))     # 往復内訳は②③⑤にも出ない
+        self.assertIn("편도 운임 기록이 없습니다", back_top(text))
+        self.assertNotIn("(달력)", by_date(text))
+
+    def test_invalid_fare_basis_rejected_item_only(self):
+        calendar = [cal("AK", "out", "2027-02-12", 15000, "oneway"), cal("AK", "out", "2027-02-10", 15000, 1),
+                    cal("AK", "out", "2027-02-11", 18000, "one-way")]
+        summary, _, _ = self.run_once({"fares": [self.round_fare()], "calendar": calendar}, **self.PARAMS)
+        self.assertEqual([e["date"] for e in summary["calendar"]], ["2027-02-11"])
+        reasons = [why for k, _, why in summary["rejected"] if k == "달력"]
+        self.assertEqual(len(reasons), 2)
+        self.assertTrue(all("fare_basis 는 one-way/round-split" in r for r in reasons))
+
+    def test_direction_top_rows(self):
+        params = dict(self.PARAMS, adults=2)
+        fares = [self.round_fare(adults=2, price=100000),
+                 ow("out", "2027-02-11", "JL", 50000, 6000, adults=2)]                # 2人 56,000
+        calendar = [
+            cal("JL", "out", "2027-02-11", 20000, "one-way"),       # 同じ航空会社・日付の詳細あり → 行を出さない
+            cal("AK", "out", "2027-02-12", 15000, "one-way", stops=1),   # 周辺日 → ②に出ず⑤に出る
+            cal("ZG", "out", "2027-02-10", 10000, "round-split"),   # 往復内訳は入れない
+            cal("AK", "out", "2027-02-14", 9000, "one-way"),        # 往路の対象日外
+            cal("VZ", "back", "2027-02-15", 16000, "one-way", taxes_included=True, bag_included=False),
+        ]
+        _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **params)
+        out = out_top(text)
+        rows = [ln for ln in out.splitlines() if ln.startswith("| ") and not ln.startswith("| 순위")]
+        self.assertEqual(len(rows), 1)                               # ②は入力出国日(2/11)だけ
+        self.assertTrue(rows[0].startswith("| 1 | 02-11 | JL JL1 | 시각 미확인 | ✅ 직항 | ¥56,000 (1인 ¥28,000) | 검색 화면"))
+        for absent in ("ZG", "JL (달력)", "AK", "02-12"):
+            self.assertNotIn(absent, out)
+        self.assertIn("이 방향의 편도 운임 기록이 없습니다", back_top(text))   # ③は入力帰国日(2/14)だけ
+        # ⑤日付別: 出国日の昇順 → 帰国日の昇順、対象日外(2/14 出国)はなし
+        import re
+        heads = re.findall(r"^### (출국|귀국) (\d\d-\d\d)", by_date(text), re.M)
+        self.assertEqual(heads, [("출국", "02-10"), ("출국", "02-11"), ("출국", "02-12"),
+                                 ("귀국", "02-13"), ("귀국", "02-14"), ("귀국", "02-15")])
+        self.assertIn("### 출국 02-11 (입력 날짜) · 최저 ¥56,000", by_date(text))
+        self.assertIn("### 출국 02-12 · 최저 ≈¥30,000", by_date(text))
+        self.assertIn("| 1 | 02-12 | AK (달력) | 시각 미확인 | 🔁 경유(경유지 미확인) | ≈¥30,000 (1인 ¥15,000) |",
+                      date_block(text, "출국 02-12"))
+        self.assertIn("이 날짜의 편도 운임 기록이 없습니다", date_block(text, "출국 02-10"))   # 往復内訳だけの日
+        self.assertIn("| 1 | 02-15 | VZ (달력) | 시각 미확인 | ✅ 직항 | ≈¥32,000 (1인 ¥16,000) | "
+                      "≈ 달력 최저가 · 1인 ¥16,000 × 2명 · 세금 포함 · 수하물 별도 |", date_block(text, "귀국 02-15"))
+        p = ingest.preview(self.conn, make_cfg(), log_dir, NOW, fake_fx)
+        self.assertEqual([(r["kind"], r["total_jpy"]) for r in p["out_top"]], [("상세", 56000)])
+        self.assertEqual(p["back_top"], [])
+
+    def test_direction_top_n_setting(self):
+        cfg = make_cfg()
+        cfg.settings["report"] = {**cfg.settings["report"], "direction_top_n": 1}
+        fares = [ow("out", "2027-02-11", "JL", 25000), ow("out", "2027-02-11", "VZ", 20000),
+                 ow("out", "2027-02-12", "AK", 30000), ow("out", "2027-02-12", "TG", 31000)]
+        _, text, _ = self.run_once({"fares": fares}, cfg=cfg, **self.PARAMS)
+        out = out_top(text)
+        self.assertIn("② 출국 편도 TOP 1", text)
+        self.assertIn("⑤ 날짜별 편도 TOP 1", text)
+        self.assertIn("VZ VZ1", out)
+        self.assertNotIn("JL JL1", out)
+        block = date_block(text, "출국 02-12")
+        self.assertIn("AK AK1", block)
+        self.assertNotIn("TG TG1", block)                            # ⑤の各表も direction_top_n 件
+        from fdf import report
+        self.assertEqual(report.direction_top_n({"top_n": 5}), 10)   # 設定がなければ 10
+
+    def test_direction_rows_follow_time_windows(self):
+        fares = [ow("out", "2027-02-11", "JL", segments=[seg("JL", "JL1", "NRT", "BKK", "2027-02-11T18:00", "2027-02-11T23:00")]),
+                 ow("out", "2027-02-11", "VZ", 25000, segments=[seg("VZ", "VZ1", "NRT", "BKK", "2027-02-11T10:00", "2027-02-11T15:00")]),
+                 ow("out", "2027-02-11", "TG", 30000)]
+        calendar = [cal("AK", "out", "2027-02-11", 15000, "one-way")]
+        _, text, _ = self.run_once({"fares": fares, "calendar": calendar}, out_depart_window=["08:00", "12:00"],
+                                   **self.PARAMS)
+        out = out_top(text)
+        self.assertNotIn("JL JL1", out)                                  # 条件外は除く
+        self.assertIn("| VZ VZ1 | 10:00→15:00 |", out)
+        self.assertIn("가는 편 출발 시각 미확인", out)                     # 時刻不明は印付きで残す
+        self.assertIn("AK (달력)", out)
+        self.assertIn("시간 조건 충족 여부 미확인", out)
+        self.assertNotIn("JL JL1", by_date(text))
+
+    def test_pruned_categories_new_and_old(self):
+        pruned = [
+            {"airline": "MH", "dates": "2027-02-11 / 2027-02-14", "lower_bound": 70000, "currency": "JPY",
+             "best_total_jpy": 68000, "source_url": "https://example.com/m", "category": "round"},
+            {"airline": "AK", "dates": "2027-02-11", "lower_bound": 40000, "currency": "JPY", "pair_total_jpy": 30000,
+             "best_total_jpy": 68000, "source_url": "https://example.com/a", "category": "out"},   # 40,000 + 30,000
+            {"airline": "VZ", "dates": "2027-02-14", "lower_bound": 40000, "currency": "JPY",
+             "best_total_jpy": 68000, "source_url": "https://example.com/v", "category": "back"},   # 相手なし → ⚠
+            {"airline": "JL", "dates": "2027-02-11 / 2027-02-14", "lower_bound": 70000, "currency": "JPY",
+             "best_total_jpy": 68000, "source_url": "https://example.com/j", "category": "via"},    # 旧形式
+            {"airline": "X", "dates": "2027-02-11", "lower_bound": 70000, "currency": "JPY",
+             "best_total_jpy": 68000, "source_url": "https://example.com/x", "category": "direct-ish"},
+            {"airline": "Y", "dates": "2027-02-11", "lower_bound": 70000, "currency": "JPY", "pair_total_jpy": "abc",
+             "best_total_jpy": 68000, "source_url": "https://example.com/y", "category": "out"},
+        ]
+        summary, text, _ = self.run_once({"fares": [self.round_fare()], "pruned": pruned}, **self.PARAMS)
+        self.assertEqual([p["category"] for p in summary["pruned"]], ["round", "out", "back", "via"])
+        self.assertEqual(summary["pruned"][1]["lower_jpy"], 70000)
+        sec = section(text, "달력 최저가가 비싸")
+        self.assertIn("| 왕복 | MH |", sec)
+        self.assertIn("| 편도 가는 편 | AK | 2027-02-11 | ¥70,000 (반대 방향 편도 ¥30,000 포함) | ¥68,000 |", sec)
+        self.assertIn("| 편도 오는 편 | VZ | 2027-02-14 | ¥40,000 | ¥68,000 |", sec)
+        self.assertIn("⚠ 하한이 당시 기준보다 낮음", sec.split("| VZ |")[1].split("\n")[0])
+        self.assertIn("| 🔁 한국 경유 | JL |", sec)
+        self.assertIn("⚠ 추천 조합 TOP 5 후보가 1건뿐", sec.split("| MH |")[1].split("\n")[0])
+        reasons = " | ".join(why for k, _, why in summary["rejected"] if k == "생략 기록")
+        self.assertIn("category 는 round/out/back/direct/via", reasons)
+        self.assertIn("pair_total_jpy 형식 오류", reasons)
+
+    def test_pruned_pair_multiplied_once_for_adults(self):
+        pruned = [{"airline": "AK", "dates": "2027-02-11", "lower_bound": 20000, "currency": "JPY", "pair_total_jpy": 50000,
+                   "best_total_jpy": 80000, "source_url": "https://example.com/a", "category": "out"}]
+        summary, text, _ = self.run_once({"fares": [self.round_fare(adults=2)], "pruned": pruned}, adults=2, **self.PARAMS)
+        self.assertEqual(summary["pruned"][0]["lower_jpy"], 90000)    # 1人 20,000 × 2 + 相手(2人分) 50,000
+        self.assertIn("¥90,000 (1인 20,000 JPY × 2명 · 반대 방향 편도 ¥50,000 포함)", section(text, "달력 최저가가 비싸"))
+
+    def test_neighbor_mixes_confirmed_and_estimates(self):
+        fares = [self.round_fare(),                                                     # 入力日程 68,000(①)
+                 fare(site="MH", depart_date="2027-02-10", return_date="2027-02-13",
+                      segments=[seg("MH", "MH1", "NRT", "BKK")], return_segments=[seg("MH", "MH2", "BKK", "NRT")],
+                      price=50000),                                                     # 周辺の往復 58,000
+                 ow("out", "2027-02-12", "JL", 25000), ow("back", "2027-02-15", "VZ", 30000)]   # 周辺の片道2枚 61,000
+        calendar = [cal("MH", "out", "2027-02-10", 20000, "round-split"),
+                    cal("MH", "back", "2027-02-13", 25000, "round-split"),   # 45,000 だが同じ日程・同じ構成(MH 往復)に確定 → 出さない
+                    cal("MH", "back", "2027-02-14", 38000, "round-split"),   # 58,000(確定と同額 → 確定が先)
+                    cal("ZG", "out", "2027-02-10", 30000, "round-split"),
+                    cal("ZG", "back", "2027-02-13", 30000, "round-split"),   # 同じ日程でも構成(ZG)が違えば推定を出す
+                    cal("JL", "out", "2027-02-12", 15000, "one-way")]        # JL+VZ 48,000 は確定と同じ日程・構成 → 出さない
+        _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **self.PARAMS)
+        self.assertIn("검색 범위 전체 최저 총액 ¥58,000", text)
+        lines = nearby_lines(text)
+        self.assertEqual(len(lines), 5)
+        self.assertTrue(lines[0].startswith("● 확정 02-10 출발 · 02-13 귀국 (3박) ¥58,000 — 왕복 [MH MH1/MH2 ✅ 직항]"))
+        self.assertIn("· 검색 화면 (입력 날짜 1위 대비 −¥10,000)", lines[0])
+        self.assertTrue(lines[1].startswith("≈ 추정 02-10 출발 · 02-14 귀국 (4박) ≈¥58,000 — [MH 달력·왕복 내역"))
+        self.assertTrue(lines[2].startswith("≈ 추정 02-10 출발 · 02-13 귀국 (3박) ≈¥60,000 — [ZG 달력·왕복 내역"))
+        self.assertTrue(lines[3].startswith("● 확정 02-12 출발 · 02-15 귀국 (3박) ¥61,000 — 편도+편도 ⚠ 항공권 2장(변경·환불·수하물 따로) "
+                                            "[JL JL1 ✅ 직항 ¥28,000](https://example.com/a) + [VZ VZ2 ✅ 직항 ¥33,000]"))
+        self.assertTrue(lines[4].startswith("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000"))
+        self.assertTrue(lines[4].endswith("(입력 날짜)"))
+        self.assertNotIn("≈¥45,000", text)
+        self.assertNotIn("≈¥48,000", text)
+        top = combo_table(text)
+        self.assertNotIn("¥58,000", top)                     # 周辺の確定・推定は①に入れない
+        self.assertNotIn("¥61,000", top)
+        self.assertIn("대상: 출발 2027-02-10~2027-02-12 · 귀국 2027-02-13~2027-02-15 · 체류 2~4박 (입력 날짜 포함)", nearby(text))
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        for ln in lines:                                       # md と html は同じ内容(リンク表記だけ違う)
+            self.assertIn(ln.split(" — ")[0], html)
+        self.assertIn("MH 예약", html)
+
+    def test_neighbor_always_has_cheapest_confirmed(self):
+        calendar = ([cal("AK", "out", d, 10000, "one-way") for d in ("2027-02-10", "2027-02-11", "2027-02-12")]
+                    + [cal("VZ", "back", d, 10000, "one-way") for d in ("2027-02-13", "2027-02-14", "2027-02-15")])
+        # 推定(20,000)が 7 件あり確定(68,000)より安い → 5 件目を最安の確定に置き換える
+        _, text, log_dir = self.run_once({"fares": [self.round_fare()], "calendar": calendar}, **self.PARAMS)
+        lines = nearby_lines(text)
+        self.assertEqual(len(lines), 5)
+        self.assertTrue(all(ln.startswith("≈ 추정") for ln in lines[:4]))
+        self.assertTrue(lines[4].startswith("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000"))
+        self.assertIn("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000", (log_dir / "report.html").read_text(encoding="utf-8"))
+        # 確定がすでに上位にあれば置き換えない(5 件目は推定のまま、高い確定は出ない)
+        cheap = fare(site="MH", depart_date="2027-02-10", return_date="2027-02-13", price=1000,
+                     segments=[seg("MH", "MH1", "NRT", "BKK")], return_segments=[seg("MH", "MH2", "BKK", "NRT")])
+        _, text2, _ = self.run_once({"fares": [self.round_fare(), cheap], "calendar": calendar},
+                                    now=NOW + timedelta(seconds=1), **self.PARAMS)
+        lines2 = nearby_lines(text2)
+        self.assertEqual(len(lines2), 5)
+        self.assertTrue(lines2[0].startswith("● 확정 02-10 출발 · 02-13 귀국 (3박) ¥9,000"))
+        self.assertTrue(all(ln.startswith("≈ 추정") for ln in lines2[1:]))
+        self.assertNotIn("¥68,000", nearby(text2))
+        # 確定がなければ推定だけのまま
+        _, text3, _ = self.run_once({"fares": [], "calendar": calendar}, now=NOW + timedelta(seconds=2), **self.PARAMS)
+        self.assertTrue(all(ln.startswith("≈ 추정") for ln in nearby_lines(text3)))
+
+    def test_neighbor_confirmed_outside_window_hidden(self):
+        far = fare(site="MH", depart_date="2027-02-12", return_date="2027-02-16", price=30000,
+                   segments=[seg("MH", "MH1", "NRT", "BKK")], return_segments=[seg("MH", "MH2", "BKK", "NRT")])
+        _, text, _ = self.run_once({"fares": [self.round_fare(), far]}, **self.PARAMS)   # 帰国 2/16 は範囲(2/13~2/15)外
+        self.assertIn("검색 범위 전체 최저 총액 ¥38,000", text)
+        self.assertNotIn("02-16", nearby(text))
+        self.assertTrue(nearby_lines(text)[0].startswith("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000"))
+        # 範囲外の確定しかなければ「最安の ● を必ず入れる」も適用しない
+        calendar = [cal("AK", "out", "2027-02-11", 10000, "one-way"), cal("VZ", "back", "2027-02-14", 10000, "one-way")]
+        _, text2, _ = self.run_once({"fares": [far], "calendar": calendar}, now=NOW + timedelta(seconds=1), **self.PARAMS)
+        self.assertTrue(nearby_lines(text2))
+        self.assertTrue(all(ln.startswith("≈ 추정") for ln in nearby_lines(text2)))
+
+    def test_neighbor_confirmed_tie_prefers_final(self):
+        fares = [fare(site="MH", depart_date="2027-02-10", return_date="2027-02-13", price=50000,
+                      segments=[seg("MH", "MH1", "NRT", "BKK")], return_segments=[seg("MH", "MH2", "BKK", "NRT")]),
+                 fare(site="JL", depart_date="2027-02-12", return_date="2027-02-15", price=50000, confidence="final",
+                      segments=[seg("JL", "JL1", "NRT", "BKK")], return_segments=[seg("JL", "JL2", "BKK", "NRT")])]
+        _, text, _ = self.run_once({"fares": fares}, **self.PARAMS)
+        lines = nearby_lines(text)
+        self.assertIn("JL JL1/JL2", lines[0])                           # 同額なら最終確認が先
+        self.assertIn("MH MH1/MH2", lines[1])
+
+    def test_estimates_skip_failed_confirmed_and_recorded_detail(self):
+        t = ("2027-02-10T18:00", "2027-02-10T23:00")
+        fares = [fare(site="MH", depart_date="2027-02-10", return_date="2027-02-13",
+                      segments=[seg("MH", "MH1", "NRT", "BKK", *t)], return_segments=[seg("MH", "MH2", "BKK", "NRT")]),
+                 ow("out", "2027-02-12", "JL", segments=[seg("JL", "JL1", "NRT", "BKK", "2027-02-12T18:00", "2027-02-12T23:00")])]
+        calendar = [cal("MH", "out", "2027-02-10", 10000, "round-split"),
+                    cal("MH", "back", "2027-02-13", 10000, "round-split"),   # 同じ日程・構成の確定(時間帯外)あり → ≈ なし
+                    cal("JL", "out", "2027-02-12", 9000, "one-way"),         # 同じ航空会社・日付の片道詳細(時間帯外)あり → 使わない
+                    cal("AK", "out", "2027-02-11", 12000, "one-way"),
+                    cal("VZ", "back", "2027-02-15", 12000, "one-way")]
+        _, text, _ = self.run_once({"fares": fares, "calendar": calendar}, out_depart_window=["08:00", "12:00"],
+                                   **self.PARAMS)
+        near = nearby(text)
+        self.assertIn("AK 달력 02-11", near)                              # 対照: 詳細のない日は推定を出す
+        self.assertNotIn("MH 달력", near)
+        self.assertNotIn("JL 달력", near)
+        self.assertNotIn("MH MH1", near)                                  # 時間帯外の確定自体も出さない
+        self.assertIn("이 날짜의 편도 운임 기록이 없습니다", date_block(text, "출국 02-12"))   # ⑤も時間帯外の詳細が ≈ を隠す
+        self.assertNotIn("JL", date_block(text, "출국 02-12"))
+
+    def test_one_way_route_pruned_pair_rejected(self):
+        pruned = [{"airline": "AK", "dates": "2027-02-10", "lower_bound": 70000, "currency": "JPY", "pair_total_jpy": 10000,
+                   "best_total_jpy": 68000, "source_url": "https://example.com/a", "category": "out"},
+                  {"airline": "VZ", "dates": "2027-02-10", "lower_bound": 70000, "currency": "JPY",
+                   "best_total_jpy": 68000, "source_url": "https://example.com/v", "category": "out"}]
+        summary, _, _ = self.run_once({"fares": [ow("out", "2027-02-10")], "pruned": pruned}, trip="one-way")
+        self.assertEqual([p["airline"] for p in summary["pruned"]], ["VZ"])
+        self.assertIn("편도 노선의 생략 기록에는 pair_total_jpy 를 넣지 않음",
+                      " ".join(why for k, _, why in summary["rejected"] if k == "생략 기록"))
+
+    def test_pruned_recompute_without_stored_pair_and_adults(self):
+        for i, adults in enumerate((1, 2)):
+            kw = {"adults": adults} if adults > 1 else {}
+            fares = [self.round_fare(price=50000 + j * 1000, **kw) for j in range(5)]      # ① 58,000〜62,000
+            fares.append(ow("back", "2027-02-14", "VZ", 20000, **kw))                       # 現在の帰国確定片道 23,000
+            pruned = [{"airline": "AK", "dates": "2027-02-11", "lower_bound": 40000 // adults, "currency": "JPY",
+                       "best_total_jpy": 38000, "source_url": "https://example.com/a", "category": "out"}]   # 保存 pair なし
+            summary, text, _ = self.run_once({"fares": fares, "pruned": pruned}, now=NOW + timedelta(seconds=i),
+                                             adults=adults, **self.PARAMS)
+            self.assertEqual(summary["pruned"][0]["lower_jpy"], 40000)                       # 1人分 × 人数
+            ak = section(text, "달력 최저가가 비싸").split("| AK |")[1].split("\n")[0]
+            self.assertIn("재계산: 이번 실행 반대 방향 확정 편도 최저 ¥23,000 기준 하한 ¥63,000", ak)   # 40,000 − 0 + 23,000
+            self.assertNotIn("⚠", ak)                                                       # 63,000 ≥ 5位 62,000
+
+    def test_previous_best_malformed_current_folder(self):
+        from fdf import report
+        _, _, log_dir = self.run_once({"fares": [self.round_fare()]}, **self.PARAMS)
+        route = ingest.load_route(make_cfg(), log_dir)
+        self.assertIsNotNone(report.previous_best(self.tmp, self.tmp / "20991231-000000_TYO-BKK", route))
+        self.assertIsNone(report.previous_best(self.tmp, self.tmp / "manual-run", route))   # 前後が分からない
+
+    def test_neighbor_limited_to_top_n(self):
+        pairs = [("2027-02-10", "2027-02-13", 50000), ("2027-02-10", "2027-02-14", 51000),
+                 ("2027-02-12", "2027-02-15", 52000), ("2027-02-11", "2027-02-13", 53000),
+                 ("2027-02-12", "2027-02-14", 54000), ("2027-02-11", "2027-02-15", 55000)]
+        fares = [fare(depart_date=d, return_date=r, price=p) for d, r, p in pairs]
+        _, text, _ = self.run_once({"fares": fares}, **self.PARAMS)
+        lines = nearby_lines(text)
+        self.assertEqual([ln.split(" — ")[0].split(") ")[-1] for ln in lines],
+                         ["¥58,000", "¥59,000", "¥60,000", "¥61,000", "¥62,000"])
+        self.assertNotIn("¥63,000", nearby(text))
+
+    def test_pruned_one_way_recomputed_with_current_opposite(self):
+        fares = [self.round_fare(price=50000 + i * 1000) for i in range(5)]           # ① 58,000〜62,000
+        fares.append(ow("back", "2027-02-14", "VZ", 20000))                           # 現在の復路確定片道 23,000
+        pruned = [
+            {"airline": "AK", "dates": "2027-02-11", "lower_bound": 30000, "currency": "JPY", "pair_total_jpy": 40000,
+             "best_total_jpy": 62000, "source_url": "https://example.com/a", "category": "out"},   # 当時 70,000 → 今 53,000
+            {"airline": "BB", "dates": "2027-02-14", "lower_bound": 30000, "currency": "JPY", "pair_total_jpy": 40000,
+             "best_total_jpy": 62000, "source_url": "https://example.com/b", "category": "back"},  # 往路片道なし → 保存値 70,000
+        ]
+        summary, text, _ = self.run_once({"fares": fares, "pruned": pruned}, **self.PARAMS)
+        self.assertEqual([p["lower_jpy"] for p in summary["pruned"]], [70000, 70000])        # 保存は当時の値
+        sec = section(text, "달력 최저가가 비싸")
+        ak = sec.split("| AK |")[1].split("\n")[0]
+        self.assertIn("¥70,000 (반대 방향 편도 ¥40,000 포함)", ak)                          # 当時の根拠を表示
+        self.assertIn("재계산: 이번 실행 반대 방향 확정 편도 최저 ¥23,000 기준 하한 ¥53,000", ak)
+        self.assertIn("⚠ 최종 5위 ¥62,000보다 낮음 — 다시 검색했어야 함", ak)
+        bb = sec.split("| BB |")[1].split("\n")[0]
+        self.assertNotIn("⚠", bb)
+        self.assertNotIn("재계산", bb)
+        self.assertIn("하한(달력 최저가, 편도는 반대 방향 확정 금액 포함)", sec)
+
+    def test_pair_total_only_for_one_way_categories(self):
+        base = {"dates": "2027-02-11", "lower_bound": 70000, "currency": "JPY", "pair_total_jpy": 10000,
+                "best_total_jpy": 68000, "source_url": "https://example.com/p"}
+        pruned = [{**base, "airline": "R", "category": "round"}, {**base, "airline": "N"},
+                  {**base, "airline": "O", "category": "out"}]
+        summary, _, _ = self.run_once({"fares": [self.round_fare()], "pruned": pruned}, **self.PARAMS)
+        self.assertEqual([p["airline"] for p in summary["pruned"]], ["O"])
+        reasons = [(ref, why) for k, ref, why in summary["rejected"] if k == "생략 기록"]
+        self.assertEqual([r for r, _ in reasons], ["R", "N"])
+        self.assertTrue(all("pair_total_jpy 는 category out/back 에만" in w for _, w in reasons))
+
+    def test_previous_best_ignores_later_runs(self):
+        self.run_once({"fares": [self.round_fare(price=40000)]}, now=NOW + timedelta(seconds=10), **self.PARAMS)
+        # 後から作られた(ingest された)がフォルダ時刻は前の実行: 後の実行(48,000)を「以前」にしない
+        _, text, _ = self.run_once({"fares": [self.round_fare(price=50000)]}, now=NOW, **self.PARAMS)
+        self.assertIn("같은 조건의 이전 검색 없음", text)
+        _, text, _ = self.run_once({"fares": [self.round_fare(price=60000)]}, now=NOW + timedelta(seconds=20),
+                                   **self.PARAMS)
+        self.assertIn("같은 조건 이전 최저 ¥48,000", text)
+        from fdf import report
+        self.assertEqual(report._run_stamp("20261130-145418_TYO-KUL"), "20261130-145418")
+        self.assertIsNone(report._run_stamp("old"))
+
+    def test_new_html_sections_escaped(self):
+        fares = [self.round_fare(),
+                 fare(site="<i>Y</i>", depart_date="2027-02-10", return_date="2027-02-13", price=50000),
+                 ow("out", "2027-02-11", "JL", site="<i>X</i>")]
+        calendar = [cal("<u>Z</u>", "back", "2027-02-13", 15000, "one-way")]
+        _, _, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **self.PARAMS)
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        for raw in ("<i>X</i>", "<i>Y</i>", "<u>Z</u>"):
+            self.assertNotIn(raw, html)
+        self.assertIn("&lt;i&gt;X&lt;/i&gt;", html)          # ②・⑤の表(リンク表示名)
+        self.assertIn("&lt;i&gt;Y&lt;/i&gt; 예약", html)      # ④の確定(●)リンク
+        self.assertIn("&lt;u&gt;Z&lt;/u&gt;", html)          # ⑤の表・④の推定
+        # ⑤は日付ごとの <details>: 入力日程(出国 2/11・帰国 2/14)だけ最初から開く
+        self.assertEqual(html.count("<details open>"), 2)
+        self.assertEqual(html.count("<details>"), 4)
+        self.assertIn("<details open><summary>출국 02-11 (입력 날짜) · 최저 ¥23,000</summary>", html)
+        self.assertIn("<details open><summary>귀국 02-14 (입력 날짜) · 기록 없음</summary>", html)
+        self.assertIn("<details><summary>귀국 02-13 · 최저 ≈¥15,000</summary>", html)
+        self.assertNotIn("<script", html)
+
+    def test_one_way_trip_report(self):
+        fares = [ow("out", "2027-02-10", "ZG", 50000, 8000), ow("out", "2027-02-12", "JL", 40000, 0)]
+        _, text, log_dir = self.run_once({"fares": fares}, trip="one-way")
+        self.assertIn("## ① 추천 TOP 5 (편도)", text)
+        top = combo_table(text)
+        self.assertIn("| 1 | ¥40,000 | 편도 | JL JL1 |", top)
+        self.assertIn("| 2 | ¥58,000 | 편도 | ZG ZG1 |", top)
+        self.assertNotIn("항공권 2장", top)
+        self.assertIn("| 1 | 02-12 | JL JL1 |", out_top(text))
+        self.assertNotIn("## ③", text)
+        self.assertIn("## ④ 주변 날짜 포함 최저 TOP 5 (편도)", text)
+        self.assertNotIn("### 귀국", by_date(text))                    # 片道旅程の⑤は出国日だけ
+        self.assertIn("### 출국 02-12 (입력 날짜) · 최저 ¥40,000", by_date(text))
+        p = ingest.preview(self.conn, make_cfg(), log_dir, NOW, fake_fx)
+        self.assertEqual(p["back_top"], [])
+        self.assertEqual(len(p["out_top"]), 2)
 
 
 SALE_AIRLINES = [{"code": "ZG", "name": "ZIPAIR"}, {"code": "JL", "name": "JAL"}, {"code": "7C", "name": "Jeju Air"},

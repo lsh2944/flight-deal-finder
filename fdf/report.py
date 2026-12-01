@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -140,10 +141,6 @@ class Candidate:
     notes: list[str] = field(default_factory=list)
 
     @property
-    def direct(self) -> bool:
-        return all(p["stops"] == 0 for p in self.parts)
-
-    @property
     def final(self) -> bool:
         return all(p["confidence"] == "final" for p in self.parts)
 
@@ -153,21 +150,42 @@ def sort_key(c: Candidate):
     return (c.total, not c.final)
 
 
+def direction_top_n(rep: dict) -> int:
+    """方向別(②往路・③復路)TOP の件数。設定がなければ 10。"""
+    return rep.get("direction_top_n", 10)
+
+
 def rank(fares: list[dict], route) -> list[Candidate]:
     """時間帯条件を満たす購入単位の候補を総額順に並べる(preview とレポートで同じ計算)。"""
     cands = build_candidates([r for r in fares if r["total_jpy"] is not None], route)
     return sorted([c for c in cands if c.status == tf.PASS], key=sort_key)
 
 
+def kind_label(c: Candidate) -> str:
+    """構成の表示。片道2枚の組み合わせは変更・払戻・手荷物が別々になることを示す。"""
+    return c.kind + (f" {vw.TWO_TICKETS}" if len(c.parts) == 2 else "")
+
+
 def describe(rank_no: int, c: Candidate, route) -> dict:
     return {
-        "rank": rank_no, "total_jpy": c.total, "kind": c.kind, "final": c.final,
+        "rank": rank_no, "total_jpy": c.total, "kind": kind_label(c), "final": c.final,
         "flights": " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts),
         "path": " + ".join(route_mark(p, route) for p in c.parts),
         "schedule": " / ".join(_schedule(p, route) for p in c.parts),
         "conditions": " / ".join(conditions_text(p) for p in c.parts),
         "sources": [p["source_url"] for p in c.parts],
     }
+
+
+def describe_row(rank_no: int, row: dict, route) -> dict:
+    """方向別 TOP の 1 行(preview 用)。カレンダー行(≈)は 1 人分 × 人数の総額。"""
+    c = direction_cells(row, route)
+    out = {"rank": rank_no, "kind": "달력" if row["kind"] == vw.CALENDAR else "상세", "date": row["date"],
+           "total_jpy": row["total"], "final": row["final"], "flights": c["flights"], "times": c["times"],
+           "path": c["path"], "conditions": c["conditions"], "link": c["link"][1]}
+    if row["notes"]:
+        out["notes"] = row["notes"]
+    return out
 
 
 def build_candidates(priced: list, route) -> list[Candidate]:
@@ -201,16 +219,20 @@ def _schedule(r, route) -> str:
     dates = {"out": r["depart_date"], "back": r["return_date"] if r["trip"] == "round" else r["depart_date"]}
     for name, leg in _legs(r, route).items():
         label = "가는 편" if name == "out" else "오는 편"
-        if len(leg) == 1:
-            dep, arr = tf.leg_times(leg)
-            out.append(f"{label} {dates[name][5:]} {_hm(dep)}→{_hm(arr)}")
-            continue
-        parts = [_segment_text(leg[0])]
-        for a, b in zip(leg, leg[1:]):
-            parts.append(f"{a['to']} 대기 {_wait(a.get('arrive'), b.get('depart'))}")
-            parts.append(_segment_text(b))
-        out.append(f"{label} {dates[name][5:]} " + " · ".join(parts))
+        out.append(f"{label} {dates[name][5:]} {_leg_text(leg)}")
     return " / ".join(out)
+
+
+def _leg_text(leg: list[dict]) -> str:
+    """片道分の時刻。直行は 出発→到着、乗り継ぎは区間ごとの時刻と経由地での待ち時間。"""
+    if len(leg) == 1:
+        dep, arr = tf.leg_times(leg)
+        return f"{_hm(dep)}→{_hm(arr)}"
+    parts = [_segment_text(leg[0])]
+    for a, b in zip(leg, leg[1:]):
+        parts.append(f"{a['to']} 대기 {_wait(a.get('arrive'), b.get('depart'))}")
+        parts.append(_segment_text(b))
+    return " · ".join(parts)
 
 
 def _cand_line(rank: int, c: Candidate, route) -> str:
@@ -225,19 +247,34 @@ def _cand_line(rank: int, c: Candidate, route) -> str:
                 warns.append(w)
     warns += [n for n in c.notes if n not in warns]
     cond = " / ".join(conditions_text(p) for p in c.parts)
-    return f"| {rank} | {yen(c.total)}{per_person(c.total, route.adults)} | {c.kind} | {flights} | {paths} | {sched} | {cond} | {links} | {'; '.join(warns)} |"
+    return f"| {rank} | {yen(c.total)}{per_person(c.total, route.adults)} | {kind_label(c)} | {flights} | {paths} | {sched} | {cond} | {links} | {'; '.join(warns)} |"
+
+
+_STAMP = re.compile(r"^(\d{8}-\d{6})(?:_|$)")
+
+
+def _run_stamp(name: str) -> str | None:
+    """search_log のフォルダ名先頭の実行開始時刻(YYYYMMDD-HHMMSS)。読めなければ None。"""
+    m = _STAMP.match(name)
+    return m.group(1) if m else None
 
 
 def previous_best(log_root: Path, current_dir: Path, route) -> tuple[float, str] | None:
     """同じ条件(路線キー・出発日・旅程種別・滞在泊数・大人の人数)で過去に検索した実行の最安総額。
 
-    総額は人数分の合計なので人数が違う実行とは比べない(人数の無い旧 summary は 1 人)。"""
+    総額は人数分の合計なので人数が違う実行とは比べない(人数の無い旧 summary は 1 人)。
+    「以前」はフォルダ名先頭の実行開始時刻(YYYYMMDD-HHMMSS)が今回より前の実行だけ(後の実行で再生成しても混ざらない)。
+    時刻が読めないフォルダ名どうしは前後が分からないので比べない。"""
     best = None
     if not log_root.exists():
         return None
+    now_key = _run_stamp(current_dir.name)
     for d in log_root.iterdir():
         sp = d / "summary.json"
         if d == current_dir or not sp.exists():
+            continue
+        stamp = _run_stamp(d.name)
+        if now_key is None or stamp is None or stamp >= now_key:
             continue
         s = json.loads(sp.read_text(encoding="utf-8"))
         same = (s.get("key") == route.key and s.get("depart_start") == route.depart_start
@@ -262,9 +299,166 @@ def input_label(inp: dict, route) -> str:
     return f"{dep} 출발 · 체류 {route.stay_min_nights}~{route.stay_max_nights}박"
 
 
-def _md_category(v: dict, route, top_n: int) -> list[str]:
-    """区分(直行/韓国経由)ごとの「入力日程 TOP N」「詳細」「周辺日程」を Markdown で出す。"""
-    L = [f"## {v['label']} — 입력 날짜 최저가 TOP {top_n}", "", f"입력 날짜: {input_label(v['input'], route)}", ""]
+def calendar_note(adults: int) -> str:
+    """カレンダー概算(≈)は 1 人分の価格 × 人数であることの注記。"""
+    return f" × 성인 {adults}명" if adults > 1 else ""
+
+
+def combo_title(route, top_n: int) -> str:
+    return f"① 추천 조합 TOP {top_n}" if route.trip == "round" else f"① 추천 TOP {top_n} (편도)"
+
+
+DIRECTION_TITLE = {"out": "② 출국 편도", "back": "③ 귀국 편도"}
+DIRECTION_LABEL = {"out": "출국", "back": "귀국"}
+
+
+def direction_title(direction: str, n: int) -> str:
+    return f"{DIRECTION_TITLE[direction]} TOP {n} (입력 날짜)"
+
+
+def window_label(win: tuple[str, str]) -> str:
+    return win[0] if win[0] == win[1] else f"{win[0]}~{win[1]}"
+
+
+def _diff(total: float, base: float | None) -> str:
+    return "" if base is None else f" (입력 날짜 1위 대비 {'+' if total >= base else '−'}{yen(abs(total - base))})"
+
+
+def _est_part(p: dict) -> str:
+    if p["kind"] == vw.CALENDAR:
+        basis = "" if p["basis"] == vw.ONE_WAY else "·왕복 내역"
+        return f"{p['airline']} 달력{basis} {p['date'][5:]} ≈{yen(p['total'])}"
+    f = p["fare"]
+    return f"{f['carriers']} {f['flight_nos'] or ''} {p['date'][5:]} {yen(p['total'])}".replace("  ", " ")
+
+
+def _confirmed_part(p: dict, route, with_price: bool) -> str:
+    text = f"{p['carriers']} {p['flight_nos'] or ''}".strip() + f" {route_mark(p, route)}"
+    return text + (f" {yen(p['total_jpy'])}" if with_price else "")
+
+
+def neighbor_text(e: dict, base: float | None, route, md: bool = True) -> str:
+    """④の 1 行(● 確定 / ≈ 推定)。md なら各部分を予約・出典リンクにする(HTML は別にボタンを付ける)。"""
+    tail = " (입력 날짜)" if e["input"] else _diff(e["total"], base)
+    if e["kind"] == vw.DETAIL:
+        c = e["cand"]
+        conf = min((p["confidence"] for p in c.parts), key=lambda x: _CONF_ORDER.get(x, -1))
+        parts = " + ".join(
+            f"[{_confirmed_part(p, route, len(c.parts) > 1)}]({vw.link_of(p)})" if md
+            else _confirmed_part(p, route, len(c.parts) > 1) for p in c.parts)
+        return (f"● 확정 {_md_dates(e['depart'], e['ret'])} {yen(e['total'])}{per_person(e['total'], route.adults)} — "
+                f"{kind_label(c)} {parts} · {CONF_LABEL.get(conf, conf)}{tail}")
+    parts = " + ".join(f"[{_est_part(p)}]({p['link']})" if md else _est_part(p) for p in e["parts"])
+    mark = f" {vw.TWO_TICKETS}" if e["two_tickets"] else ""
+    return (f"≈ 추정 {_md_dates(e['depart'], e['ret'])} ≈{yen(e['total'])}{per_person(e['total'], route.adults)} — "
+            f"{parts}{mark}{tail}")
+
+
+def neighbor_links(e: dict) -> list[tuple[str, str]]:
+    """HTML 用の各部分のリンク(ラベル, URL)。"""
+    if e["kind"] == vw.DETAIL:
+        return [(f"{p['site']} 예약", vw.link_of(p)) for p in e["cand"].parts]
+    return [(f"{p['airline']} {'달력' if p['kind'] == vw.CALENDAR else '예약'}", p["link"]) for p in e["parts"]]
+
+
+def neighbor_title(route, n: int) -> str:
+    head = f"④ 주변 날짜 포함 최저 조합 TOP {n}" if route.trip == "round" else f"④ 주변 날짜 포함 최저 TOP {n} (편도)"
+    return f"{head} (±{route.flex_days}일)"
+
+
+def neighbor_range(views: dict, route) -> str:
+    w = views["flex_windows"]
+    text = f"대상: 출발 {window_label(w['out'])}"
+    if route.trip == "round":
+        text += f" · 귀국 {window_label(w['back'])} · 체류 {route.stay_min_nights}~{route.stay_max_nights}박"
+    return text + " (입력 날짜 포함)"
+
+
+NEIGHBOR_EMPTY = "확정 일정·달력 추정이 없습니다."
+
+
+def neighbor_note(route) -> str:
+    pair = ("편도 운임 달력은 다른 항공사와도 조합(항공권 2장), 왕복 검색 화면의 방향별 금액은 같은 항공사끼리만 조합. "
+            if route.trip == "round" else "")
+    return (f"● 확정 = 상세 확인한 총액(수하물 포함, 위 날짜 범위·시간 조건 안). "
+            f"≈ 추정 = 달력 최저가로 만든 추정{calendar_note(route.adults)}(세금·수하물 제외일 수 있음, 편·시각 미확인). "
+            f"날짜·구성(항공사)마다 최저 1건이고, 같은 날짜·같은 구성의 확정(시간 조건 밖 포함)이 있거나 "
+            f"같은 항공사·날짜의 편도 상세가 있으면 ≈ 를 만들지 않습니다. {pair}총액 순(같으면 ● 먼저)이며, "
+            f"≈ 만으로 채워지면 마지막 줄을 가장 싼 ● 로 바꿉니다.")
+
+
+def by_date_title(route, n: int) -> str:
+    return f"⑤ 날짜별 편도 TOP {n} (±{route.flex_days}일)"
+
+
+def by_date_heading(b: dict) -> str:
+    rows = b["rows"]
+    if rows:
+        cheapest = f" · 최저 {'≈' if rows[0]['kind'] == vw.CALENDAR else ''}{yen(rows[0]['total'])}"
+    else:
+        cheapest = " · 기록 없음"
+    return f"{DIRECTION_LABEL[b['direction']]} {b['date'][5:]}{' (입력 날짜)' if b['input'] else ''}{cheapest}"
+
+
+BY_DATE_EMPTY = "이 날짜의 편도 운임 기록이 없습니다."
+
+
+def combo_desc(route) -> str:
+    """①の説明(Markdown/HTML 共通)。"""
+    if route.trip == "round":
+        return "왕복 운임과 편도 2장(항공사 무관) 조합을 총액(수하물 포함) 순으로 섞었습니다. 상세 확인한 가격만 사용합니다."
+    return "편도 운임을 총액(수하물 포함) 순으로 보여 줍니다. 상세 확인한 가격만 사용합니다."
+
+
+COMBO_EMPTY = "입력 날짜에 총액 확인된 일정이 없습니다. 아래 편도 목록·주변 날짜와 '총액 비교 불가'를 참고하세요."
+
+
+def direction_note(route) -> str:
+    """②③⑤の注記(Markdown/HTML 共通)。"""
+    return ("편도 상세 운임과 편도 운임 달력(≈, 같은 항공사·날짜의 상세가 없을 때만)을 총액 순으로 보여 줍니다. "
+            "왕복 운임·왕복 검색 화면의 방향별 금액은 넣지 않습니다."
+            + (f" ≈는 1인 달력 가격{calendar_note(route.adults)}." if route.adults > 1 else ""))
+
+
+def _cal_conditions(leg: dict, adults: int) -> str:
+    def flag(v, yes, no):
+        return "미확인" if v is None else (yes if v else no)
+    per = f" · 1인 {yen(leg['per_person'])} × {adults}명" if adults > 1 else ""
+    return (f"≈ 달력 최저가{per} · 세금 {flag(leg['taxes_included'], '포함', '제외')} · "
+            f"수하물 {flag(leg['bag_included'], '포함', '별도')}")
+
+
+def direction_cells(row: dict, route) -> dict:
+    """方向別 TOP の 1 行を表示用の文字列にする(Markdown/HTML 共通)。"""
+    if row["kind"] == vw.CALENDAR:
+        leg = row["cal"]
+        return {"date": row["date"][5:], "flights": f"{leg['airline']} (달력)", "times": "시각 미확인",
+                "path": "✅ 직항" if leg["stops"] == 0 else "🔁 경유(경유지 미확인)",
+                "total": f"≈{yen(row['total'])}{per_person(row['total'], route.adults)}",
+                "conditions": _cal_conditions(leg, route.adults), "link": ("달력", leg["link"]),
+                "warnings": ["편·시각·수하물 상세 미확인"] + row["notes"], "is_calendar": True}
+    r = row["fare"]
+    leg = next(iter(_legs(r, route).values()), [])
+    times = _leg_text(leg) if any(s.get("depart") or s.get("arrive") for s in leg) else "시각 미확인"
+    warns = json.loads(r["warnings"] or "[]") + ([] if r["currency"] == "JPY" else [f"{r['price']:,.0f} {r['currency']} 표시"])
+    return {"date": row["date"][5:], "flights": f"{r['carriers']} {r['flight_nos'] or ''}".strip(), "times": times,
+            "path": route_mark(r, route), "total": f"{yen(row['total'])}{per_person(row['total'], route.adults)}",
+            "conditions": conditions_text(r), "link": (r["site"], vw.link_of(r)),
+            "warnings": warns + [n for n in row["notes"] if n not in warns], "is_calendar": False}
+
+
+DIR_HEADER = ("| 순위 | 날짜 | 항공편 | 시각(현지) | 경로 | 총액 | 조건 | 링크 | 주의 |\n"
+              "|---|---|---|---|---|---|---|---|---|")
+
+NO_ONE_WAY = ("이 방향의 편도 운임 기록이 없습니다(상세 검색·편도 운임 달력 모두 없음). "
+              "왕복 검색 화면의 방향별 금액은 단독으로 살 수 없어 여기에 넣지 않습니다.")
+
+
+def _md_combo(v: dict, route, top_n: int) -> list[str]:
+    """①推奨組み合わせ TOP N(入力日程・確定価格のみ)。"""
+    L = [f"## {combo_title(route, top_n)}", "", f"입력 날짜: {input_label(v['input'], route)}", ""]
+    L.append(combo_desc(route))
+    L.append("")
     if v["top"]:
         L.append(CAND_HEADER)
         L.extend(_cand_line(i + 1, c, route) for i, c in enumerate(v["top"]))
@@ -273,7 +467,8 @@ def _md_category(v: dict, route, top_n: int) -> list[str]:
         L.append("")
         for i, c in enumerate(v["top"]):
             flights = " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts)
-            L.append(f"**{i + 1}위 {yen(c.total)}{per_person(c.total, route.adults)} — {flights}** ({' + '.join(route_mark(p, route) for p in c.parts)})")
+            L.append(f"**{i + 1}위 {yen(c.total)}{per_person(c.total, route.adults)} — {flights}** ({' + '.join(route_mark(p, route) for p in c.parts)})"
+                     + (f" {vw.TWO_TICKETS}" if len(c.parts) == 2 else ""))
             L.append(f"- 일정: {' / '.join(_schedule(p, route) for p in c.parts)}")
             for p in c.parts:
                 L.append(f"- 운임·수하물: {p['site']} · {conditions_text(p)} · 운임 {yen(p['price_jpy'])}"
@@ -282,77 +477,104 @@ def _md_category(v: dict, route, top_n: int) -> list[str]:
                 L.append(f"- 예약: [{p['site']}]({vw.link_of(p)})")
             L.append("")
     else:
-        L.append(f"입력 날짜에 이 구분({v['label']})의 총액 확인된 일정이 없습니다. 아래 주변 날짜와 '총액 비교 불가'를 참고하세요.")
+        L.append(COMBO_EMPTY)
         L.append("")
-    L.append(f"### {v['label']} — 주변 날짜(±{route.flex_days}일)")
-    L.append("")
-    if not v["cells"]:
-        L.append("주변 날짜 가격 정보가 없습니다.")
+    return L
+
+
+def _md_dir_table(rows: list[dict], route) -> list[str]:
+    L = [DIR_HEADER]
+    for i, row in enumerate(rows):
+        c = direction_cells(row, route)
+        L.append(f"| {i + 1} | {c['date']} | {c['flights']} | {c['times']} | {c['path']} | {c['total']} | "
+                 f"{c['conditions']} | [{c['link'][0]}]({c['link'][1]}) | {'; '.join(c['warnings'])} |")
+    return L
+
+
+def _md_direction(d: dict, direction: str, route, n: int) -> list[str]:
+    """②出国・③帰国の片道 TOP(入力日程だけ)。"""
+    L = [f"## {direction_title(direction, n)}", "", f"대상 날짜: {window_label(d['window'])}", ""]
+    if not d["rows"]:
+        L.append(NO_ONE_WAY)
         L.append("")
         return L
-    L.append("가장 싼 조합: " + " / ".join(
-        f"{_md_dates(d, r)} {'≈' if cell.kind == vw.CALENDAR else ''}{yen(cell.total)} {cell.airline}"
-        for (d, r), cell in v["cheapest"]))
+    L.extend(_md_dir_table(d["rows"], route))
     L.append("")
-    base = v["top"][0].total if v["top"] else None
-    def diff(t):
-        return "" if base is None else f" (입력 날짜 대비 {'+' if t >= base else '−'}{yen(abs(t - base))})"
-    L.append("- 출발일별 최저: " + ", ".join(
-        f"{d[5:]} {'≈' if cell.kind == vw.CALENDAR else ''}{yen(cell.total)}{diff(cell.total)}"
-        for d, (cell, _) in v["by_depart"].items()))
-    if v["by_return"]:
-        L.append("- 귀국일별 최저: " + ", ".join(
-            f"{r[5:]} {'≈' if cell.kind == vw.CALENDAR else ''}{yen(cell.total)}{diff(cell.total)}"
-            for r, (cell, _) in v["by_return"].items()))
-    L.append("")
-    if route.trip == "round":
-        deps = sorted({d for d, _ in v["cells"]})
-        rets = sorted({r for _, r in v["cells"] if r})
-        L.append("| 출발 \\ 귀국 | " + " | ".join(r[5:] for r in rets) + " |")
-        L.append("|---|" + "---|" * len(rets))
-        for d in deps:
-            row = []
-            for r in rets:
-                cell = v["cells"].get((d, r))
-                row.append("" if cell is None else f"{'≈' if cell.kind == vw.CALENDAR else '●'}{yen(cell.total)} {cell.airline}")
-            L.append(f"| {d[5:]} | " + " | ".join(row) + " |")
-        L.append("")
-    L.append("● 상세 확인한 총액(수하물 포함) · ≈ 달력 최저가 합(같은 항공사, 수하물 별도일 수 있음)" + calendar_note(route.adults))
+    L.append(direction_note(route))
     L.append("")
     return L
 
 
-def calendar_note(adults: int) -> str:
-    """カレンダー概算(≈)は 1 人分の価格 × 人数であることの注記。"""
-    return f" × 성인 {adults}명" if adults > 1 else ""
+def _md_neighbor(views: dict, route, n: int) -> list[str]:
+    """④周辺日程を含む最安組み合わせ(● 確定 / ≈ 推定)。"""
+    L = [f"## {neighbor_title(route, n)}", "", neighbor_range(views, route), ""]
+    base = views["top"][0].total if views["top"] else None
+    if views["neighbor"]:
+        L.extend(f"{i + 1}. {neighbor_text(e, base, route)}" for i, e in enumerate(views["neighbor"]))
+    else:
+        L.append(NEIGHBOR_EMPTY)
+    L.append("")
+    L.append(neighbor_note(route))
+    L.append("")
+    return L
 
 
-def _pruned_rows(pruned: list[dict], views: dict, top_n: int, adults: int = 1) -> list[dict]:
-    """省略記録に判定メモを付ける。基準は入力日程の同じ区分の TOP N 最下位。
+def _md_by_date(views: dict, route, n: int) -> list[str]:
+    """⑤日付別の片道 TOP(出国日の昇順 → 帰国日の昇順)。Markdown は全部展開して出す。"""
+    L = [f"## {by_date_title(route, n)}", ""]
+    for b in views["by_date"]:
+        L.append(f"### {by_date_heading(b)}")
+        L.append("")
+        L.extend(_md_dir_table(b["rows"], route) if b["rows"] else [BY_DATE_EMPTY])
+        L.append("")
+    L.append(direction_note(route))
+    L.append("")
+    return L
 
-    lower_jpy は ingest で大人 N 人分(1 人分の下限 × N)に換算済み。lower_bound は 1 人分のまま。"""
+
+PRUNED_LABEL = {"round": "왕복", "out": "편도 가는 편", "back": "편도 오는 편",
+                "direct": "✅ 직항", "via": "🔁 한국 경유"}  # direct/via は旧形式(区分別 TOP の時代)の記録
+
+
+def _pruned_rows(pruned: list[dict], top: list, top_n: int, adults: int = 1,
+                 opposite: dict | None = None) -> list[dict]:
+    """省略記録に判定メモを付ける。基準は①推奨組み合わせ TOP N の最下位(区分のない旧記録は当時の基準とだけ比べる)。
+
+    lower_jpy は ingest で大人 N 人分(1 人分の下限 × N、片道は当時の反対方向確定片道総額 pair_total_jpy を加算)に換算済み。
+    lower_bound は 1 人分のまま。片道(out/back)の最終判定は、反対方向の金額をこの実行の確定片道最安(opposite)に
+    置き換えて再計算する(入力日程の日付の確定片道だけ)。なければ保存値、それもなければ 0(⚠ が付きやすい)。"""
+    opposite = opposite or {}
     rows = []
     for p in pruned:
         cat = p.get("category")
-        v = views.get(cat) if cat else None
-        label = v["label"] if v else ("구분 없음(이전 기준: 당시 1위)" if not cat else f"{cat}(이 조건에 해당 구분 없음)")
+        label = PRUNED_LABEL.get(cat, cat) if cat else "구분 없음(이전 기준: 당시 1위)"
         notes = [p["note"]] if p.get("note") else []
-        lower = p.get("lower_jpy")
-        top = v["top"] if v else []
+        lower = p.get("lower_jpy")  # 省略した時点の判定値
+        judged = lower
+        if lower is not None and cat in ("out", "back"):
+            stored = p.get("pair_total_jpy")
+            current = opposite.get("back" if cat == "out" else "out")
+            judged = lower - (stored or 0) + (current if current is not None else (stored or 0))
+            if current is not None and current != stored:
+                notes.append(f"재계산: 이번 실행 반대 방향 확정 편도 최저 {yen(current)} 기준 하한 {yen(judged)}")
         if lower is None:
             notes.append("⚠ 엔화 환산 불가 — 생략 근거 확인 불가")
         elif lower < p["best_total_jpy"]:
             notes.append("⚠ 하한이 당시 기준보다 낮음 — 생략 근거 부족")
-        elif v is None:
-            pass  # 旧形式の記録・該当区分なし: 当時の基準との比較だけ示す
+        elif not cat:
+            pass  # 旧形式の記録: 当時の基準との比較だけ示す
         elif len(top) < top_n:
-            notes.append(f"⚠ 입력 날짜 TOP {top_n} 후보가 {len(top)}건뿐 — 이 항공사가 목록에 들 수 있었음(다시 검색 필요)")
-        elif lower < top[-1].total:
+            notes.append(f"⚠ 추천 조합 TOP {top_n} 후보가 {len(top)}건뿐 — 이 항공사가 목록에 들 수 있었음(다시 검색 필요)")
+        elif judged < top[-1].total:
             notes.append(f"⚠ 최종 {top_n}위 {yen(top[-1].total)}보다 낮음 — 다시 검색했어야 함")
+        parts = []
         if adults > 1:
-            orig = f" (1인 {p['lower_bound']:,.0f} {p['currency']} × {adults}명)"
-        else:
-            orig = "" if p["currency"] == "JPY" else f" ({p['lower_bound']:,.0f} {p['currency']})"
+            parts.append(f"1인 {p['lower_bound']:,.0f} {p['currency']} × {adults}명")
+        elif p["currency"] != "JPY":
+            parts.append(f"{p['lower_bound']:,.0f} {p['currency']}")
+        if p.get("pair_total_jpy") is not None:
+            parts.append(f"반대 방향 편도 {yen(p['pair_total_jpy'])} 포함")
+        orig = f" ({' · '.join(parts)})" if parts else ""
         rows.append({**p, "label": label, "notes": notes, "lower_text": f"{yen(lower)}{orig}"})
     return rows
 
@@ -377,35 +599,37 @@ def _html_card(i: int, c, route) -> dict:
                                                  else f" + 수하물 {yen(p['baggage_fee_jpy'])}")
         details.append(f"{p['site']}: {conditions_text(p)} · {money}")
     return {"rank": i + 1, "total": c.total, "per_person": per_person(c.total, route.adults).strip(), "mark": " + ".join(route_mark(p, route) for p in c.parts),
-            "kind": c.kind, "confidence": CONF_LABEL.get(conf, conf), "conf_class": conf,
+            "kind": kind_label(c), "confidence": CONF_LABEL.get(conf, conf), "conf_class": conf,
             "flights": " + ".join(f"{p['carriers']} {p['flight_nos'] or ''}".strip() for p in c.parts),
             "details": details, "warnings": _warnings_of(c),
             "links": [(p["site"], vw.link_of(p)) for p in c.parts]}
 
 
-def _html_data(title, conditions, route, views, top_n, pruned_rows, failures, rejected, no_total, headline, active,
-               n_fail) -> dict:
-    cats = []
-    for v in views.values():
-        base = v["top"][0].total if v["top"] else None
-        def lab(t):
-            return "" if base is None else f" (입력 날짜 대비 {'+' if t >= base else '−'}{yen(abs(t - base))})"
-        mark = lambda cell: "≈" if cell.kind == vw.CALENDAR else ""
-        cats.append({
-            "label": v["label"], "input_label": input_label(v["input"], route),
-            "cards": [_html_card(i, c, route) for i, c in enumerate(v["top"])],
-            "cheapest": [f"{_md_dates(d, r)} {mark(cell)}{yen(cell.total)} {cell.airline}" for (d, r), cell in v["cheapest"]],
-            "by_depart": [f"{d[5:]} {mark(cell)}{yen(cell.total)}{lab(cell.total)}" for d, (cell, _) in v["by_depart"].items()],
-            "by_return": [f"{r[5:]} {mark(cell)}{yen(cell.total)}{lab(cell.total)}" for r, (cell, _) in v["by_return"].items()],
-            "matrix": {"deps": sorted({d for d, _ in v["cells"]}), "rets": sorted({r for _, r in v["cells"] if r}),
-                       "cells": {k: {"total": cell.total, "kind": cell.kind, "airline": cell.airline}
-                                 for k, cell in v["cells"].items()}},
-        })
+def _html_data(title, conditions, route, views, top_n, direction_n, pruned_rows, failures, rejected, no_total,
+               headline, active, n_fail) -> dict:
+    base = views["top"][0].total if views["top"] else None
+    directions = []
+    for name in ("out", "back"):
+        d = views[name]
+        if d is None:
+            continue  # 片道旅程は③なし
+        directions.append({"title": direction_title(name, direction_n), "window": window_label(d["window"]),
+                           "rows": [direction_cells(row, route) for row in d["rows"]]})
     return {
         "title": title, "conditions": conditions, "headline": headline.replace("**", ""),
         "time_cond": "시간 조건: " + (", ".join(active) if active else "없음(모든 시간)")
                      + (f" — 조건 밖 {n_fail}건 제외" if n_fail else ""),
-        "top_n": top_n, "flex_days": route.flex_days, "calendar_note": calendar_note(route.adults), "categories": cats,
+        "combo": {"title": combo_title(route, top_n), "input_label": input_label(views["input"], route),
+                  "desc": combo_desc(route), "empty": COMBO_EMPTY,
+                  "cards": [_html_card(i, c, route) for i, c in enumerate(views["top"])]},
+        "directions": directions, "no_one_way": NO_ONE_WAY, "direction_note": direction_note(route),
+        "neighbor": {"title": neighbor_title(route, top_n), "range": neighbor_range(views, route),
+                     "empty": NEIGHBOR_EMPTY, "note": neighbor_note(route),
+                     "rows": [{"text": neighbor_text(e, base, route, md=False), "links": neighbor_links(e)}
+                              for e in views["neighbor"]]},
+        "by_date": {"title": by_date_title(route, direction_n), "empty": BY_DATE_EMPTY,
+                    "blocks": [{"summary": by_date_heading(b), "open": b["input"],
+                                "rows": [direction_cells(row, route) for row in b["rows"]]} for b in views["by_date"]]},
         "no_total": [f"{yen(r['price_jpy'])} {r['carriers']} {r['flight_nos'] or ''} {route_mark(r, route)} "
                      f"{r['depart_date']}{' ~ ' + r['return_date'] if r['return_date'] else ''} — "
                      f"{'; '.join(json.loads(r['warnings'] or '[]'))}" for r in no_total],
@@ -456,7 +680,8 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
 
     # 同じ条件で過去に検索した結果との比較(search_log の summary.json)
     prev = previous_best(log_root or log_dir.parent, log_dir, route)
-    views = vw.build(passing, calendar or [], route, log_dir, rep["top_n"])
+    direction_n = direction_top_n(rep)
+    views = vw.build(passing, current, calendar or [], route, log_dir, rep["top_n"], direction_n, cands)
     L.append("시간 조건: " + (", ".join(active) if active else "없음(모든 시간)")
              + (f" — 조건 밖 {n_fail}건 제외" if n_fail else ""))
     L.append("")
@@ -472,8 +697,12 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
         headline = "이번 검색에서 조건을 만족하고 총액 계산이 가능한 일정이 없습니다."
     L.append(headline)
     L.append("")
-    for v in views.values():
-        L.extend(_md_category(v, route, rep["top_n"]))
+    L.extend(_md_combo(views, route, rep["top_n"]))
+    for name in ("out", "back"):
+        if views[name] is not None:  # 片道旅程は③なし
+            L.extend(_md_direction(views[name], name, route, direction_n))
+    L.extend(_md_neighbor(views, route, rep["top_n"]))
+    L.extend(_md_by_date(views, route, direction_n))
 
     if unknown:
         L.append("## 시각 미확인 (시간 조건 충족 여부를 알 수 없음)")
@@ -557,15 +786,23 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     L.append("")
 
     # 下限による省略(調査失敗とは分けて表示する)
-    pruned_rows = _pruned_rows(pruned or [], views, rep["top_n"], route.adults)
+    # 片道省略の再計算に使う反対方向の確定片道最安: 入力日程の日付で時間帯条件を満たす確定片道だけ
+    # (①の基準と同じ範囲。preview の out_top/back_top のうち kind 상세・notes なしの行に当たる)
+    opposite = {}
+    for name in ("out", "back"):
+        win = vw.input_window(route, views["input"], name)
+        legs = [x for x in vw.confirmed_one_way(current, route, name) if win and win[0] <= x["date"] <= win[1]]
+        opposite[name] = min((x["total"] for x in legs), default=None)
+    pruned_rows = _pruned_rows(pruned or [], views["top"], rep["top_n"], route.adults, opposite)
     if pruned_rows:
         L.append("## 달력 최저가가 비싸 상세 검색을 생략한 것")
         L.append("")
         L.append("달력 최저가(수하물·세금 제외일 수 있음)는 그 항공사·날짜에서 낼 수 있는 가장 싼 가격이므로, "
-                 f"이 값이 이미 찾은 입력 날짜 TOP {rep['top_n']}의 {rep['top_n']}위 총액 이상이면 상세 검색해도 목록에 들 수 없습니다."
+                 f"이 값(편도는 반대 방향 확정 편도 총액을 더한 값)이 이미 찾은 추천 조합 TOP {rep['top_n']}의 {rep['top_n']}위 총액 이상이면 "
+                 "상세 검색해도 목록에 들 수 없습니다."
                  + (f" 달력은 1인 가격이므로 1인 하한 × 성인 {route.adults}명으로 비교합니다." if route.adults > 1 else ""))
         L.append("")
-        L.append("| 구분 | 항공사 | 날짜 | 달력 최저가(하한) | 생략 당시 기준 총액 | 출처 | 비고 |")
+        L.append("| 구분 | 항공사 | 날짜 | 하한(달력 최저가, 편도는 반대 방향 확정 금액 포함) | 생략 당시 기준 총액 | 출처 | 비고 |")
         L.append("|---|---|---|---|---|---|---|")
         for r in pruned_rows:
             L.append(f"| {r['label']} | {r['airline']} | {r['dates']} | {r['lower_text']} | {yen(r['best_total_jpy'])} | "
@@ -582,6 +819,6 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     for kind, ref, reason in rejected:
         L.append(f"- 저장 거절({kind}): {ref} — {reason}")
     L.append("")
-    html = html_report.render(_html_data(title, conditions, route, views, rep["top_n"], pruned_rows, failures,
-                                         rejected, no_total, headline, active, n_fail))
+    html = html_report.render(_html_data(title, conditions, route, views, rep["top_n"], direction_n, pruned_rows,
+                                         failures, rejected, no_total, headline, active, n_fail))
     return "\n".join(L), (top[0].total if top else None), html
