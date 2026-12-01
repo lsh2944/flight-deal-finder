@@ -71,9 +71,12 @@ def main(argv: list[str] | None = None) -> int:
             fares = json.loads((log_dir / "fares.json").read_text(encoding="utf-8"))
             results = json.loads((log_dir / "results.json").read_text(encoding="utf-8"))
             summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
+            # 区間航空券(直接乗り継ぎ用)は hub_legs.json がある実行だけ(旧形式は None で従来と同じ出力)
+            hub_path = log_dir / "hub_legs.json"
+            hub_legs = json.loads(hub_path.read_text(encoding="utf-8")) if hub_path.exists() else None
             text, _, html = report.build_from_log(conn, cfg, route, log_dir, fares, results.get("failures", []),
                                                   summary.get("rejected", []), now, pruned=summary.get("pruned", []),
-                                                  calendar=summary.get("calendar", []))
+                                                  calendar=summary.get("calendar", []), hub_legs=hub_legs)
             (log_dir / "report.md").write_text(text, encoding="utf-8")
             (log_dir / "report.html").write_text(html, encoding="utf-8")
             print(text)

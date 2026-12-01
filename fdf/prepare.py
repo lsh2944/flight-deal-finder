@@ -8,6 +8,8 @@ import tomllib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import hub
+from . import views as vw
 from .config import ROOT, Config, make_route
 from .validate import iso_jst
 
@@ -81,8 +83,22 @@ def sample_dates(start: date, end: date, flex_days: int, max_points: int = 6) ->
     return [d.isoformat() for d in days]
 
 
-def last_carrier_check(log_root: Path, key: str) -> tuple[str, str] | None:
-    """同じ路線キーで運航航空会社をウェブ検索で確認した最新の実行 (確認日時, フォルダ名)。search_log の summary から求める。"""
+def _checked_max_stops(log_dir: Path) -> int:
+    """その実行で運航航空会社を確認したときの max_stops(params.json)。読めない・無い(判別不可)なら 0 = 直行便だけ見た扱い。"""
+    try:
+        v = json.loads((log_dir / "params.json").read_text(encoding="utf-8")).get("max_stops")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+
+
+def last_carrier_check(log_root: Path, key: str, max_stops: int = 0) -> tuple[str, str] | None:
+    """同じ路線キーで運航航空会社をウェブ検索で確認した最新の実行 (確認日時, フォルダ名)。search_log の summary から求める。
+
+    確認した範囲(経由数)が今回の max_stops 以上の記録だけ再利用する(範囲の足りない確認で済ませない):
+    - 本路線の確認(key + carriers_checked_at)の範囲 = その実行の params.json の max_stops(判別不可なら 0)
+    - 直接乗り継ぎの区間の確認(hub_carriers_checked[key].at)の範囲 = 0(直行便の運航会社だけ見るため)
+    区間の路線キーの確認は max_stops=0 で呼ぶので、本路線・区間どちらの記録も使える。"""
     best = None
     if not log_root.exists():
         return None
@@ -94,19 +110,59 @@ def last_carrier_check(log_root: Path, key: str) -> tuple[str, str] | None:
             s = json.loads(sp.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        at = s.get("carriers_checked_at") if isinstance(s, dict) else None
-        if isinstance(at, str) and s.get("key") == key and (best is None or at > best[0]):
+        if not isinstance(s, dict):
+            continue
+        at = s.get("carriers_checked_at")
+        if (isinstance(at, str) and s.get("key") == key and (best is None or at > best[0])
+                and _checked_max_stops(d) >= max_stops):
             best = (at, d.name)
+        h = s.get("hub_carriers_checked")
+        hat = h.get(key, {}).get("at") if max_stops == 0 and isinstance(h, dict) and isinstance(h.get(key), dict) else None
+        if isinstance(hat, str) and (best is None or hat > best[0]):
+            best = (hat, d.name)
     return best
 
 
-def carrier_check_plan(log_root: Path, key: str, today: date, max_age_days: int, airlines_missing: bool) -> dict:
+def carrier_check_plan(log_root: Path, key: str, today: date, max_age_days: int, airlines_missing: bool,
+                       max_stops: int = 0) -> dict:
     """運航航空会社の再確認が必要か。航空会社の就航・撤退は月単位では稀なので、同じ路線で max_age_days 以内の確認は再利用する。"""
-    last = last_carrier_check(log_root, key)
+    last = last_carrier_check(log_root, key, max_stops)
     last_date = date.fromisoformat(last[0][:10]) if last else None
     needed = airlines_missing or last_date is None or (today - last_date).days > max_age_days
     return {"needed": needed, "last_checked": last_date.isoformat() if last_date else None,
             "last_log": last[1] if last else None, "max_age_days": max_age_days}
+
+
+def _browser_targets(airlines: list[dict], today: date) -> list[dict]:
+    """約款上問題のない航空会社だけをブラウザでの日付検索対象にする。"""
+    return [{"code": a["code"], "name": a["name"], "role": a.get("role"), "terms_url": a.get("terms_url"),
+             "terms_checked": a.get("terms_checked"), "terms_recheck": _terms_stale(a.get("terms_checked"), today)}
+            for a in airlines if a.get("browser_access") == "allowed"]
+
+
+def hub_plan(cfg: Config, route, log_root: Path, today: date, base_return: str | None) -> list[dict]:
+    """韓国空港での直接乗り継ぎ用の検索計画を区間の路線キーごとにまとめる(登録航空会社・運航確認の要否・区間ごとの対象日)。
+
+    区間の路線キーは本路線と同じく方向のない都市コードの組(out1・back2 = TYO-SEL、out2・back1 = SEL-BKK)。
+    対象日はレポートの区間最安(hub.leg_windows)と同じ計算(入力日程、2 番目の区間は翌日まで)から過去の日を除いたもの。
+    運航確認の再利用は本路線の確認・区間の確認の両方を数える(last_carrier_check)。"""
+    windows = hub.leg_windows(route, vw.input_from(route, base_return), vw.input_window)
+    plans: dict[str, dict] = {}
+    for h in hub.hub_keys(route):
+        days = [d for d in windows.get(h["leg"], []) if d >= today.isoformat()]
+        if h["key"] not in plans:
+            airlines = cfg.airlines_for(h["key"])
+            plans[h["key"]] = {
+                "key": h["key"], "legs": [],
+                "airlines": [{k: a.get(k) for k in ("code", "name", "type", "role", "note", "browser_access") if a.get(k)}
+                             for a in airlines],
+                "airlines_missing": not airlines,
+                "carrier_check": carrier_check_plan(log_root, h["key"], today,
+                                                    cfg.settings["search"]["carrier_recheck_days"], not airlines),
+                "browser_targets": _browser_targets(airlines, today),
+            }
+        plans[h["key"]]["legs"].append({"leg": h["leg"], "from": h["from"], "to": h["to"], "dates": days})
+    return list(plans.values())
 
 
 def _terms_stale(checked: str | None, today: date) -> bool:
@@ -142,8 +198,9 @@ def build_plan(conn: sqlite3.Connection, cfg: Config, params: dict, now: datetim
     if route.max_stops == 0:
         airlines = [a for a in airlines if a.get("role") != "via_kr"]
 
+    # 確認した範囲(経由数)が今回の max_stops に足りない記録(直行だけ見た確認・区間の確認)は再利用しない
     carrier_check = carrier_check_plan(log_root, route.key, today, cfg.settings["search"]["carrier_recheck_days"],
-                                       not airlines)
+                                       not airlines, max_stops=route.max_stops)
     log_dir = log_root / f"{now.strftime('%Y%m%d-%H%M%S')}_{route.key}"
     log_dir.mkdir(parents=True, exist_ok=False)
     saved = route.to_dict()
@@ -162,11 +219,9 @@ def build_plan(conn: sqlite3.Connection, cfg: Config, params: dict, now: datetim
         "airlines_missing": not airlines,
         "carrier_check": carrier_check,
         # 約款上問題のない航空会社だけをブラウザでの日付検索対象にする
-        "browser_targets": [
-            {"code": a["code"], "name": a["name"], "role": a.get("role"), "terms_url": a.get("terms_url"),
-             "terms_checked": a.get("terms_checked"), "terms_recheck": _terms_stale(a.get("terms_checked"), today)}
-            for a in airlines if a.get("browser_access") == "allowed"
-        ],
+        "browser_targets": _browser_targets(airlines, today),
+        # 韓国空港での直接乗り継ぎ(区間航空券)の区間ごとの計画。max_stops≥1・allow_self_transfer・allowed_via のときだけ
+        "hub_routes": hub_plan(cfg, route, log_root, today, base_return),
         "known_sales": active,
         "sale_history_counts": {r["airline"]: r["n"] for r in history},
         "known_sources": sources,

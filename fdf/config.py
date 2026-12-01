@@ -31,6 +31,8 @@ class Route:
     allowed_via: list[str] = field(default_factory=list)
     allow_self_transfer: bool = False
     min_connection_min: int = 180
+    # 韓国空港での直接乗り継ぎ(区間航空券の組み合わせ)で空港を移動する場合(例: GMP 着 → ICN 発)の最小乗り継ぎ時間(分)
+    min_connection_airport_change_min: int = 300
     max_layover_hours: int = 24
     baggage_kg: int = 0
     target_price_jpy: int = 0

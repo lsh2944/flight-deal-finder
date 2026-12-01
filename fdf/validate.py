@@ -11,6 +11,10 @@ CURRENCIES = {"JPY", "KRW", "THB", "USD"}
 MARKETS = {"JP", "KR", "TH", "OTHER"}
 SITE_TYPES = {"airline", "ota", "metasearch", "news"}
 CONFIDENCE = {"final", "page", "snippet"}  # final = 個人情報入力直前の最終金額画面で確認
+# 確認段階の高さ(重複の残す側・組み合わせの確認段階・同額の並び順で共通に使う)
+CONFIDENCE_ORDER = {"snippet": 0, "page": 1, "final": 2}
+# 別々の航空券を直接乗り継ぐ組み合わせの警告(fares の self_transfer 運賃と区間航空券の組み合わせで共通)
+SELF_TRANSFER_WARNING = "직접 환승: 지연 시 보상 없음·수하물 재위탁 필요 가능"
 SALE_STATUSES = {"active", "ended", "upcoming"}
 
 
@@ -136,12 +140,12 @@ def _check_leg(segs, start_set: list[str], end_set: list[str], route: Route, lab
     return stops, via
 
 
-def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: int) -> dict:
-    warnings: list[str] = []
-    if not isinstance(raw, dict):
-        raise ValidationError(f"운임 항목이 객체가 아님: {raw!r}")
+def _fare_head(raw: dict, route: Route, now: datetime, snippet_max_age_days: int, warnings: list[str],
+               kind: str = "운임") -> tuple:
+    """運賃・区間航空券に共通する前半の検証(必須項目・出典・確認時刻・価格・人数)。
+    (source_date, observed, price, adults) を返す。"""
     _require(raw, ["market", "site", "site_type", "source_url", "observed_at", "confidence",
-                   "trip", "depart_date", "segments", "price", "currency"], "운임")
+                   "trip", "depart_date", "segments", "price", "currency"], kind)
     _check_segments_shape(raw["segments"], "segments")
     _check_segments_shape(raw.get("return_segments"), "return_segments")
     if raw["market"] not in MARKETS:
@@ -170,6 +174,94 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
     if price <= 0:
         raise ValidationError("price 가 0 이하")
     adults = _fare_adults(raw.get("adults"), route.adults)
+    return source_date, observed, price, adults
+
+
+def _fare_tail(raw: dict, route: Route, warnings: list[str]) -> tuple:
+    """運賃・区間航空券に共通する後半の検証(手荷物・予約リンク・変更/払戻・運賃種別)。
+    (bag_inc, allowance, booking, brand, bag_fee) を返す。"""
+    includes = raw.get("price_includes") or {}
+    if not isinstance(includes, dict):
+        raise ValidationError(f"price_includes 는 객체여야 합니다: {includes!r}")
+    bag_inc = includes.get("checked_bag")
+    allowance = _validate_allowance(raw.get("baggage_allowance"))
+    if allowance is not None:
+        has_checked = (allowance.get("checked_pieces") or 0) > 0 or (allowance.get("checked_kg") or 0) > 0
+        if bag_inc is not None and bool(bag_inc) != has_checked:
+            warnings.append("price_includes.checked_bag 와 baggage_allowance 가 다름 → 허용량 기준으로 판단")
+        if "checked_pieces" in allowance or "checked_kg" in allowance:
+            bag_inc = has_checked  # 許容量が書かれていればそれを優先する
+        kg = allowance.get("checked_kg")
+        if has_checked and kg is not None and route.baggage_kg and kg < route.baggage_kg:
+            warnings.append(f"위탁 수하물 허용량 {kg:g}kg < 기준 {route.baggage_kg}kg")
+    booking = raw.get("booking_url")
+    if booking is not None:
+        _check_url(booking, "booking_url")  # 予約リンク(日付入りでも可、個人情報は含めない)
+    for key in ("change_fee", "refund"):
+        v = raw.get(key)
+        if v is not None and not isinstance(v, (str, int, float)):
+            raise ValidationError(f"{key} 형식 오류: {v!r}")
+    brand = raw.get("fare_brand")
+    if brand is not None and not isinstance(brand, str):
+        raise ValidationError(f"fare_brand 형식 오류: {brand!r}")
+    bag_fee = raw.get("baggage_fee")
+    if bag_fee is not None:
+        try:
+            bag_fee = float(bag_fee)
+        except (TypeError, ValueError):
+            raise ValidationError(f"baggage_fee 형식 오류: {bag_fee!r}")
+        _finite(bag_fee, "baggage_fee")
+        if bag_fee < 0:
+            raise ValidationError("baggage_fee 가 음수")
+    if includes.get("taxes") is False:
+        warnings.append("세금·유류할증료 미포함 가격")
+    return bag_inc, allowance, booking, brand, bag_fee
+
+
+def _fare_record(raw: dict, *, direction: str, trip: str, dep: date, ret: date | None, segments: list,
+                 stops: int, via: list[str], self_transfer: bool, head: tuple, tail: tuple,
+                 itinerary_key: str | None, flight_str: str, warnings: list[str]) -> dict:
+    source_date, observed, price, adults = head
+    bag_inc, allowance, booking, brand, bag_fee = tail
+    return {
+        "direction": direction,
+        "market": raw["market"],
+        "site": raw["site"],
+        "site_type": raw["site_type"],
+        "source_url": raw["source_url"],
+        "source_date": source_date.isoformat() if source_date else None,
+        "observed_at": iso_jst(observed),
+        "confidence": raw["confidence"],
+        "trip": trip,
+        "depart_date": dep.isoformat(),
+        "return_date": ret.isoformat() if ret else None,
+        "itinerary_key": itinerary_key,
+        "carriers": ",".join(sorted({s["carrier"] for s in segments})),
+        "flight_nos": flight_str,
+        "stops": stops,
+        "via": ",".join(via) or None,
+        "self_transfer": int(self_transfer),
+        "segments": segments,
+        "price": price,
+        "currency": raw["currency"],
+        "adults": adults,
+        "baggage_included": None if bag_inc is None else int(bool(bag_inc)),
+        "baggage_fee": bag_fee,
+        "baggage_allowance": allowance,
+        "fare_brand": brand,
+        "change_fee": raw.get("change_fee"),
+        "refund": raw.get("refund"),
+        "sale_id": raw.get("sale_id") or None,
+        "booking_url": booking,
+        "warnings": warnings,
+    }
+
+
+def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: int) -> dict:
+    warnings: list[str] = []
+    if not isinstance(raw, dict):
+        raise ValidationError(f"운임 항목이 객체가 아님: {raw!r}")
+    head = _fare_head(raw, route, now, snippet_max_age_days, warnings)
 
     trip = raw["trip"]
     if trip not in ("round", "one-way"):
@@ -218,43 +310,9 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
     if self_transfer:
         if not route.allow_self_transfer:
             raise ValidationError("직접 환승 조합은 노선 설정에서 허용되지 않음")
-        warnings.append("직접 환승: 지연 시 보상 없음·수하물 재위탁 필요 가능")
+        warnings.append(SELF_TRANSFER_WARNING)
 
-    includes = raw.get("price_includes") or {}
-    if not isinstance(includes, dict):
-        raise ValidationError(f"price_includes 는 객체여야 합니다: {includes!r}")
-    bag_inc = includes.get("checked_bag")
-    allowance = _validate_allowance(raw.get("baggage_allowance"))
-    if allowance is not None:
-        has_checked = (allowance.get("checked_pieces") or 0) > 0 or (allowance.get("checked_kg") or 0) > 0
-        if bag_inc is not None and bool(bag_inc) != has_checked:
-            warnings.append("price_includes.checked_bag 와 baggage_allowance 가 다름 → 허용량 기준으로 판단")
-        if "checked_pieces" in allowance or "checked_kg" in allowance:
-            bag_inc = has_checked  # 許容量が書かれていればそれを優先する
-        kg = allowance.get("checked_kg")
-        if has_checked and kg is not None and route.baggage_kg and kg < route.baggage_kg:
-            warnings.append(f"위탁 수하물 허용량 {kg:g}kg < 기준 {route.baggage_kg}kg")
-    booking = raw.get("booking_url")
-    if booking is not None:
-        _check_url(booking, "booking_url")  # 予約リンク(日付入りでも可、個人情報は含めない)
-    for key in ("change_fee", "refund"):
-        v = raw.get(key)
-        if v is not None and not isinstance(v, (str, int, float)):
-            raise ValidationError(f"{key} 형식 오류: {v!r}")
-    brand = raw.get("fare_brand")
-    if brand is not None and not isinstance(brand, str):
-        raise ValidationError(f"fare_brand 형식 오류: {brand!r}")
-    bag_fee = raw.get("baggage_fee")
-    if bag_fee is not None:
-        try:
-            bag_fee = float(bag_fee)
-        except (TypeError, ValueError):
-            raise ValidationError(f"baggage_fee 형식 오류: {bag_fee!r}")
-        _finite(bag_fee, "baggage_fee")
-        if bag_fee < 0:
-            raise ValidationError("baggage_fee 가 음수")
-    if includes.get("taxes") is False:
-        warnings.append("세금·유류할증료 미포함 가격")
+    tail = _fare_tail(raw, route, warnings)
 
     flight_nos = [s.get("flight_no") for s in segments]
     flight_str = "/".join(f or "?" for f in flight_nos)
@@ -262,38 +320,94 @@ def validate_fare(raw: dict, route: Route, now: datetime, snippet_max_age_days: 
     if all(flight_nos):
         itinerary_key = f"{trip}|{direction}|{dep}|{ret or ''}|{flight_str}"
 
-    return {
-        "direction": direction,
-        "market": raw["market"],
-        "site": raw["site"],
-        "site_type": raw["site_type"],
-        "source_url": raw["source_url"],
-        "source_date": source_date.isoformat() if source_date else None,
-        "observed_at": iso_jst(observed),
-        "confidence": raw["confidence"],
-        "trip": trip,
-        "depart_date": dep.isoformat(),
-        "return_date": ret.isoformat() if ret else None,
-        "itinerary_key": itinerary_key,
-        "carriers": ",".join(sorted({s["carrier"] for s in segments})),
-        "flight_nos": flight_str,
-        "stops": stops,
-        "via": ",".join(via) or None,
-        "self_transfer": int(self_transfer),
-        "segments": segments,
-        "price": price,
-        "currency": raw["currency"],
-        "adults": adults,
-        "baggage_included": None if bag_inc is None else int(bool(bag_inc)),
-        "baggage_fee": bag_fee,
-        "baggage_allowance": allowance,
-        "fare_brand": brand,
-        "change_fee": raw.get("change_fee"),
-        "refund": raw.get("refund"),
-        "sale_id": raw.get("sale_id") or None,
-        "booking_url": booking,
-        "warnings": warnings,
-    }
+    return _fare_record(raw, direction=direction, trip=trip, dep=dep, ret=ret, segments=segments, stops=stops,
+                        via=via, self_transfer=self_transfer, head=head, tail=tail, itinerary_key=itinerary_key,
+                        flight_str=flight_str, warnings=warnings)
+
+
+# 韓国空港での直接乗り継ぎに使う区間航空券(片道 1 枚)の区間種別。
+# out1 = 出発地→韓国、out2 = 韓国→目的地、back1 = 目的地→韓国、back2 = 韓国→出発地
+HUB_LEGS = ("out1", "out2", "back1", "back2")
+HUB_LEG_LABEL = {"out1": "가는 편 1구간(출발지→한국)", "out2": "가는 편 2구간(한국→목적지)",
+                 "back1": "오는 편 1구간(목적지→한국)", "back2": "오는 편 2구간(한국→출발지)"}
+
+
+def hub_leg_kind(segs: list[dict], route: Route) -> str:
+    """区間航空券の種別を最初の出発空港と最後の到着空港で判別する。どれにも当たらない・複数当たるなら拒否。"""
+    start, end = segs[0]["from"], segs[-1]["to"]
+    via = route.allowed_via
+    kinds = [k for k, ok in (("out1", start in route.origin and end in via),
+                             ("out2", start in via and end in route.destination),
+                             ("back1", start in route.destination and end in via),
+                             ("back2", start in via and end in route.origin)) if ok]
+    if len(kinds) != 1:
+        raise ValidationError(f"구간 항공권 {start}→{end} 의 구간 종류를 정할 수 없음"
+                              f"(출발지 {route.origin}·목적지 {route.destination} ↔ 허용 경유지 {via} 사이 편도만, 후보 {kinds})")
+    return kinds[0]
+
+
+def validate_hub_leg(raw: dict, route: Route, now: datetime, snippet_max_age_days: int) -> dict:
+    """韓国空港で直接乗り継ぐための区間航空券(片道 1 枚)。項目の規則は運賃と同じで、空港・日付・経由数の条件だけ区間用。
+
+    - 1 番目の区間(out1/back1)の日付はその方向の既存範囲、2 番目(out2/back2)は +2 日まで(韓国で 1 泊・夜行便の翌日着)。
+    - 区間航空券自体の経由数 + 1(韓国での直接乗り継ぎ)が max_stops を超えれば拒否。
+    - 組み合わせ(乗り継ぎ時間の判定)は fdf/hub.py がレポート作成時に行う。"""
+    if not isinstance(raw, dict):
+        raise ValidationError(f"구간 항공권 항목이 객체가 아님: {raw!r}")
+    if not route.allow_self_transfer:
+        raise ValidationError("직접 환승 조합은 노선 설정에서 허용되지 않음(allow_self_transfer = false)")
+    if not route.allowed_via:
+        raise ValidationError("허용 경유지(allowed_via)가 비어 있어 한국 공항 구간 항공권을 받지 않음")
+    warnings: list[str] = []
+    head = _fare_head(raw, route, now, snippet_max_age_days, warnings, "구간 항공권")
+    if raw["trip"] != "one-way":
+        raise ValidationError(f"구간 항공권은 편도(one-way)만: {raw['trip']!r}")
+    if raw.get("return_segments") not in (None, []):
+        # 区間航空券は片道 1 枚。復路の区間が書かれていれば往復航空券の取り違え
+        raise ValidationError("구간 항공권에는 return_segments 를 넣지 않음(편도 1장만, 오는 편은 back1/back2 구간으로 따로 기록)")
+    dep = parse_date(raw["depart_date"], "depart_date")
+    if dep < now.date():
+        raise ValidationError(f"출발일 {dep} 이(가) 이미 지남")
+    segs = raw["segments"]
+    if not isinstance(segs, list) or not segs:
+        raise ValidationError("구간 항공권 구간이 비어 있음")
+    for i, s in enumerate(segs):
+        _require(s, ["carrier", "from", "to"], f"구간 항공권 구간{i + 1}")
+    leg = hub_leg_kind(segs, route)
+    if route.trip != "round" and leg.startswith("back"):
+        raise ValidationError(f"편도 노선에는 오는 편 구간({leg})이 없음")
+    direction = "out" if leg.startswith("out") else "back"
+    if route.depart_start and route.depart_end:
+        lo = date.fromisoformat(route.depart_start) - timedelta(days=route.flex_days)
+        hi = date.fromisoformat(route.depart_end) + timedelta(days=route.flex_days)
+        if direction == "back":
+            lo = lo + timedelta(days=route.stay_min_nights)
+            hi = hi + timedelta(days=route.stay_max_nights)
+        if leg in ("out2", "back2"):
+            # 韓国で 1 泊する組み合わせ。1 枚目が夜行で翌日着なら到着日の翌日(= 1 枚目の出発日 +2 日)に出発もありうる
+            hi = hi + timedelta(days=2)
+        if not lo <= dep <= hi:
+            raise ValidationError(f"출발일 {dep} 이(가) 설정 범위({lo}~{hi}) 밖")
+    stops = len(segs) - 1
+    if stops + 1 > route.max_stops:
+        raise ValidationError(f"구간 항공권 경유 {stops}회 + 한국 직접 환승 1회 > 허용 {route.max_stops}회")
+    start_set, end_set = {"out1": (route.origin, route.allowed_via), "out2": (route.allowed_via, route.destination),
+                          "back1": (route.destination, route.allowed_via),
+                          "back2": (route.allowed_via, route.origin)}[leg]
+    stops, via = _check_leg(segs, start_set, end_set, route, HUB_LEG_LABEL[leg], warnings)
+    for i, s in enumerate(segs):
+        # 乗り継ぎ時間の判定に使うので、書かれた時刻は形式を確かめる(無いのは可: 組み合わせ不可として表示)
+        for k in ("depart", "arrive"):
+            if s.get(k):
+                parse_dt(s[k], f"구간{i + 1} {k}")
+    tail = _fare_tail(raw, route, warnings)
+    flight_str = "/".join(s.get("flight_no") or "?" for s in segs)
+    rec = _fare_record(raw, direction=direction, trip="one-way", dep=dep, ret=None, segments=list(segs),
+                       stops=stops, via=via, self_transfer=False, head=head, tail=tail,
+                       itinerary_key=None,  # 市場間の価格差比較の対象外
+                       flight_str=flight_str, warnings=warnings)
+    rec["leg"] = leg
+    return rec
 
 
 def _fare_adults(v, route_adults: int) -> int:
@@ -406,7 +520,9 @@ def _positive_number(value, field: str) -> float:
 def validate_pruned(raw: dict) -> dict:
     """運賃カレンダーの最安(下限)が推奨組み合わせ TOP N 最下位の総額以上だったため詳細検索を省略した記録。
 
-    片道(category out/back)は、反対方向の確定片道総額 pair_total_jpy(大人 N 人分・円)を下限に足して比べる。"""
+    片道(category out/back)は、反対方向の確定片道総額 pair_total_jpy(大人 N 人分・円)を下限に足して比べる。
+    区間航空券(category out1/out2/back1/back2)は、同じ方向のもう一方の区間の確定最安 + 反対方向の確定片道最安
+    (片道路線は同じ方向のもう一方の区間だけ)を pair_total_jpy に入れる。"""
     if not isinstance(raw, dict):
         raise ValidationError(f"생략 기록 형식 오류: {raw!r}")
     _require(raw, ["airline", "dates", "lower_bound", "currency", "best_total_jpy", "source_url"], "생략 기록")
@@ -417,9 +533,10 @@ def validate_pruned(raw: dict) -> dict:
         raise ValidationError(f"지원하지 않는 통화: {raw['currency']}")
     _check_url(raw["source_url"])
     category = _category(raw.get("category"))
-    if raw.get("pair_total_jpy") is not None and category not in ("out", "back"):
-        # 反対方向の金額を足すのは片道の省略だけ(往復・旧区分に付いていれば記録の取り違え)
-        raise ValidationError(f"pair_total_jpy 는 category out/back 에만: category={category!r}")
+    if raw.get("pair_total_jpy") is not None and category not in ("out", "back") + HUB_LEGS:
+        # 反対方向の金額を足すのは片道・区間航空券の省略だけ(往復・旧区分に付いていれば記録の取り違え)
+        raise ValidationError(f"pair_total_jpy 는 category out/back 에만(직접 환승 구간 out1/out2/back1/back2 포함): "
+                              f"category={category!r}")
     return {
         "airline": raw["airline"],
         "dates": raw["dates"],
@@ -435,7 +552,7 @@ def validate_pruned(raw: dict) -> dict:
 
 
 def _category(v) -> str:
-    """省略記録の区分: round(往復の詳細検索) / out・back(その方向の片道詳細検索)。
+    """省略記録の区分: round(往復の詳細検索) / out・back(その方向の片道詳細検索) / out1・out2・back1・back2(区間航空券)。
     direct・via は旧形式(直行/韓国経由の区分別 TOP の時代)の記録なので受け付けてそのまま表示する。
     無い記録は旧基準(区分なし 1位)なので None のまま残す。"""
     if v in (None, ""):
@@ -445,7 +562,7 @@ def _category(v) -> str:
     return v
 
 
-PRUNED_CATEGORIES = ("round", "out", "back", "direct", "via")
+PRUNED_CATEGORIES = ("round", "out", "back", "direct", "via") + HUB_LEGS
 FARE_BASES = ("one-way", "round-split")
 
 

@@ -11,8 +11,9 @@ flex_days = 1                    # 검색 시 기준일 앞뒤로 함께 볼 일
 max_stops = 1                    # 0 = 직항만. 유럽 등은 1~2로 바꾼다.
 allowed_via = ["ICN", "GMP", "PUS"]  # 허용 경유 공항. 비우면([]) 어디든 허용.
 allow_self_transfer = true       # 서로 다른 항공권을 직접 이어 타는 조합 허용 여부
-min_connection_min = 180         # 직접 환승 시 최소 환승 시간(분)
-max_layover_hours = 24           # 환승 대기가 이보다 길면 제외
+min_connection_min = 180         # 직접 환승(구간 항공권 조합) 시 같은 공항 최소 환승 시간(분)
+min_connection_airport_change_min = 300  # 직접 환승 시 공항 이동(예: GMP 도착 → ICN 출발) 최소 환승 시간(분)
+max_layover_hours = 24           # 환승 대기가 이보다 길면 제외(직접 환승 조합도 같은 기준, 한국에서 하룻밤 가능)
 
 # 출발·도착 시간대 조건 ["HH:MM", "HH:MM"] (현지 시각). 기본 ["00:00", "23:59"] = 모든 시간.
 # 시작이 끝보다 늦으면 자정을 넘는 시간대로 본다(예: ["22:00", "06:00"]).

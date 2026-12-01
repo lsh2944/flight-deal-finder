@@ -13,7 +13,14 @@ from . import timefilter as tf
 DETAIL, CALENDAR = "확인", "달력"
 # カレンダーの運賃基準: 片道運賃のカレンダー(他社と組み合わせ可) / 往復検索の中の方向別金額(単独購入不可、同じ航空会社どうしだけ)
 ONE_WAY, ROUND_SPLIT = "one-way", "round-split"
-TWO_TICKETS = "⚠ 항공권 2장(변경·환불·수하물 따로)"
+
+
+def tickets_mark(n: int) -> str:
+    """航空券が n 枚に分かれる組み合わせの注意(変更・払戻・手荷物が別々)。"""
+    return f"⚠ 항공권 {n}장(변경·환불·수하물 따로)"
+
+
+TWO_TICKETS = tickets_mark(2)
 
 
 def fare_basis(e: dict) -> str:
@@ -27,7 +34,11 @@ def input_dates(log_dir: Path, route) -> dict:
         params = json.loads((Path(log_dir) / "params.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         params = {}
-    rb = params.get("return_date_base") if isinstance(params, dict) else None
+    return input_from(route, params.get("return_date_base") if isinstance(params, dict) else None)
+
+
+def input_from(route, rb) -> dict:
+    """入力日程(input_dates と同じ形)。prepare は params.json を書く前にこれで同じ計算をする。"""
     if route.trip != "round" or not isinstance(rb, str):
         rb = None
     nights = None
@@ -151,8 +162,9 @@ def estimates(calendar: list[dict], fares: list[dict], route, inp: dict, exclude
     片道運賃カレンダーの脚は、同じ方向・航空会社・日付の片道詳細が記録されていれば使わない(②③⑤と同じ扱い。
     詳細が時間帯条件の外でも、その日の実際の便が分かっているので推定で補わない)。"""
     exclude = exclude or set()
+    # 直接乗り継ぎの合成片道(hub_parts)は別の商品なので、同じ航空会社の片道カレンダーを消す根拠にしない
     recorded = {(r["direction"], carrier, r["depart_date"]) for r in fares if r["trip"] == "one-way"
-                for carrier in r["carriers"].split(",")}
+                and not r.get("hub_parts") for carrier in r["carriers"].split(",")}
     legs = [x for x in calendar_legs(calendar, route, inp)
             if not (x["basis"] == ONE_WAY and (x["direction"], x["airline"], x["date"]) in recorded)]
     win_out, win_back = direction_window(route, inp, "out"), direction_window(route, inp, "back")
@@ -174,8 +186,10 @@ def estimates(calendar: list[dict], fares: list[dict], route, inp: dict, exclude
         total = sum(p["total"] for p in parts)
         if key in exclude or (key in best and total >= best[key]["total"]):
             continue
+        # 航空券の枚数(確定の直接乗り継ぎ片道は区間航空券 2 枚)
+        n = sum(len(p["fare"].get("hub_parts") or [1]) if p["kind"] == DETAIL else 1 for p in parts)
         best[key] = {"kind": CALENDAR, "depart": dates[0], "ret": dates[1], "total": total, "parts": parts,
-                     "two_tickets": len(parts) == 2 and all(p["basis"] == ONE_WAY for p in parts)}
+                     "two_tickets": n >= 2 and all(p["basis"] == ONE_WAY for p in parts), "tickets": n}
     return sorted(best.values(), key=lambda e: (e["total"], e["depart"], e["ret"] or ""))
 
 
@@ -234,8 +248,9 @@ def direction_rows(fares: list[dict], calendar: list[dict], route, inp: dict, di
     for r in fares:
         if r["trip"] != "one-way" or r["direction"] != direction or not _in(win, r["depart_date"]):
             continue
-        for carrier in r["carriers"].split(","):
-            searched.add((carrier, r["depart_date"]))
+        if not r.get("hub_parts"):  # 直接乗り継ぎの合成片道は同じ航空会社の片道カレンダー行を消さない
+            for carrier in r["carriers"].split(","):
+                searched.add((carrier, r["depart_date"]))
         if r["total_jpy"] is None:
             continue  # 総額比較不可は別の節に出る
         status, notes = tf.fare_status(r, route)
@@ -255,9 +270,14 @@ def direction_rows(fares: list[dict], calendar: list[dict], route, inp: dict, di
     return rows[:n]
 
 
+def days_between(start: str, end: str) -> list[str]:
+    """start~end(両端含む)の日付一覧(ISO 文字列)。"""
+    s, e = date.fromisoformat(start), date.fromisoformat(end)
+    return [(s + timedelta(days=i)).isoformat() for i in range((e - s).days + 1)]
+
+
 def _days(win: tuple[str, str]) -> list[str]:
-    start, end = date.fromisoformat(win[0]), date.fromisoformat(win[1])
-    return [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
+    return days_between(*win)
 
 
 def build(passing: list, fares: list[dict], calendar: list[dict], route, log_dir: Path, top_n: int,

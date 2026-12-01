@@ -80,7 +80,8 @@ def _dir_table(rows: list[dict]) -> str:
         warns = "".join(f'<div class="warn">⚠ {escape(w)}</div>' for w in c["warnings"])
         trs.append(f"<tr{cls}><td>{i + 1}</td><td>{escape(c['date'])}</td><td>{escape(c['flights'])}</td>"
                    f"<td>{escape(c['times'])}</td><td>{escape(c['path'])}</td><td><b>{escape(c['total'])}</b></td>"
-                   f'<td class="wrap">{escape(c["conditions"])}</td><td>{_link(c["link"][0] + " →", c["link"][1], "small")}</td>'
+                   f'<td class="wrap">{escape(c["conditions"])}</td>'
+                   f'<td>{" ".join(_link(lab + " →", u, "small") for lab, u in c.get("links") or [c["link"]])}</td>'
                    f'<td class="wrap">{warns}</td></tr>')
     return f'<div class="scroll"><table><tr>{head}</tr>{"".join(trs)}</table></div>'
 
@@ -126,6 +127,10 @@ def render(data: dict) -> str:
     if data["no_total"]:
         extra.append("<h3>수하물 요금 미확인 등 (총액 비교 불가)</h3><ul class=\"list\">"
                      + "".join(f"<li>{escape(x)}</li>" for x in data["no_total"]) + "</ul>")
+    if data.get("hub") is not None:
+        # 韓国空港での直接乗り継ぎ(区間航空券の組み合わせ)の件数と、時刻不明で組み合わせられなかった航空券
+        extra.append("<h3>직접 환승 구간 항공권 (한국 공항)</h3><ul class=\"list\">"
+                     + "".join(f"<li>{escape(x)}</li>" for x in data["hub"]) + "</ul>")
     if data["pruned"]:
         extra.append("<h3>달력 최저가가 비싸 상세 검색을 생략한 것</h3><ul class=\"list\">"
                      + "".join(f"<li>{escape(x)}</li>" for x in data["pruned"]) + "</ul>")

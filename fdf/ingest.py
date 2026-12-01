@@ -9,11 +9,11 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from . import expire, fx, report, sales
+from . import expire, fx, hub, report, sales
 from . import views as vw
-from .config import Config, make_route
-from .validate import (ValidationError, as_items, failures_of, iso_jst, validate_calendar, validate_fare,
-                       validate_pruned)
+from .config import KEY_RE, Config, make_route
+from .validate import (CONFIDENCE_ORDER, HUB_LEGS, ValidationError, as_items, failures_of, iso_jst, validate_calendar, validate_fare,
+                       validate_hub_leg, validate_pruned)
 
 
 class IngestError(Exception):
@@ -41,21 +41,23 @@ def load_route(cfg: Config, log_dir: Path):
 
 
 def normalize_fares(payload: dict, route, now: datetime, snippet_max_age_days: int, to_jpy,
-                    reject) -> tuple[list[dict], int]:
-    """運賃を検証・円換算・総額計算して並べる(DB にもファイルにも書かない)。(運賃リスト, 重複数) を返す。"""
+                    reject, key: str = "fares", validator=validate_fare, kind: str = "fare") -> tuple[list[dict], int]:
+    """運賃を検証・円換算・総額計算して並べる(DB にもファイルにも書かない)。(運賃リスト, 重複数) を返す。
+
+    区間航空券(key="hub_legs", validator=validate_hub_leg)も同じ規則(為替・重複・手荷物総額)で正規化する。"""
     fares: list[dict] = []
     seen: dict[tuple, int] = {}
     duplicates = 0
-    for i, raw in enumerate(as_items(payload, "fares", reject)):
+    for i, raw in enumerate(as_items(payload, key, reject)):
         ref = f"#{i + 1} {raw.get('site', '?')} {raw.get('depart_date', '')}" if isinstance(raw, dict) else f"#{i + 1}"
         try:
-            f = validate_fare(raw, route, now, snippet_max_age_days)
+            f = validator(raw, route, now, snippet_max_age_days)
         except ValidationError as e:
-            reject("fare", ref, str(e))
+            reject(kind, ref, str(e))
             continue
         except (TypeError, AttributeError, KeyError, ValueError) as e:
             # 想定外の形でも1件の拒否にとどめ、実行全体を止めない
-            reject("fare", ref, f"형식 오류({type(e).__name__}): {e}")
+            reject(kind, ref, f"형식 오류({type(e).__name__}): {e}")
             continue
         warnings = f.pop("warnings")
         f["price_jpy"], f["fx_date"] = to_jpy(f["price"], f["currency"])
@@ -70,15 +72,15 @@ def normalize_fares(payload: dict, route, now: datetime, snippet_max_age_days: i
         else:
             warnings.append("수하물 요금 미확인")
             total = None
-        key = (f["market"], f["site"], f["trip"], f["direction"], f["depart_date"], f["return_date"],
-               f["flight_nos"], f["price"], f["currency"], f["fare_brand"])
+        dup_key = (f["market"], f["site"], f["trip"], f["direction"], f["depart_date"], f["return_date"],
+               f["flight_nos"], f["price"], f["currency"], f["fare_brand"], f.get("leg"))
         f["segments_json"] = json.dumps(f.pop("segments"), ensure_ascii=False)
         f["total_jpy"] = total
         f["warnings"] = json.dumps(warnings, ensure_ascii=False)
-        if key in seen:
+        if dup_key in seen:
             # 同じ便・価格の重複: 先着ではなく確認段階が高い記録(同じなら後の観測)を残す
             duplicates += 1
-            idx = seen[key]
+            idx = seen[dup_key]
             kept = fares[idx]
             better = _observation_rank(f) > _observation_rank(kept)
             winner, loser = (f, kept) if better else (kept, f)
@@ -91,17 +93,16 @@ def normalize_fares(payload: dict, route, now: datetime, snippet_max_age_days: i
             winner["id"] = idx
             fares[idx] = winner
             continue
-        seen[key] = len(fares)
+        seen[dup_key] = len(fares)
         f["id"] = len(fares)
         fares.append(f)
     return fares, duplicates
 
 
-_CONFIDENCE_ORDER = {"snippet": 0, "page": 1, "final": 2}
 
 
 def _observation_rank(f: dict) -> tuple:
-    return (_CONFIDENCE_ORDER.get(f["confidence"], -1), f["observed_at"])
+    return (CONFIDENCE_ORDER.get(f["confidence"], -1), f["observed_at"])
 
 
 def normalize_calendar(payload: dict, to_jpy, reject) -> list[dict]:
@@ -139,18 +140,54 @@ def carrier_check_of(payload: dict, reject) -> list[str] | None:
     return urls
 
 
+def normalize_hub_legs(payload: dict, route, now: datetime, snippet_max_age_days: int, to_jpy,
+                       reject) -> tuple[list[dict] | None, int]:
+    """区間航空券(hub_legs)を運賃と同じ規則で正規化する。(区間航空券, 重複数) を返す。
+    results.json に hub_legs が無ければ (None, 0)(旧形式と同じ出力)。"""
+    if not isinstance(payload, dict) or "hub_legs" not in payload:
+        return None, 0
+    return normalize_fares(payload, route, now, snippet_max_age_days, to_jpy, reject,
+                           key="hub_legs", validator=validate_hub_leg, kind="구간 항공권")
+
+
+def hub_carrier_check_of(payload: dict, route, reject) -> dict[str, list[str]] | None:
+    """区間の路線キー(例 TYO-SEL)ごとの運航航空会社確認記録 {key: 出典 URL 一覧}。無ければ None。
+
+    次回の prepare が区間の路線キーでも carrier_recheck_days の再利用判定に使う(本路線の carrier_check と同じ考え方)。"""
+    if not isinstance(payload, dict) or payload.get("hub_carrier_check") is None:
+        return None
+    allowed = {h["key"] for h in hub.hub_keys(route)}
+    out: dict[str, list[str]] = {}
+    for x in as_items(payload, "hub_carrier_check", reject):
+        key = x.get("key") if isinstance(x, dict) else None
+        urls = x.get("source_urls") if isinstance(x, dict) else None
+        if not isinstance(key, str) or not KEY_RE.match(key) or key not in allowed:
+            reject("hub_carrier_check", str(key), f"구간 노선키가 이번 실행의 구간 노선키 {sorted(allowed)} 가 아님: {x!r}")
+            continue
+        if (not isinstance(urls, list) or not urls
+                or not all(isinstance(u, str) and u.startswith(("http://", "https://")) for u in urls)):
+            reject("hub_carrier_check", key, f"source_urls 는 URL 1개 이상의 배열이어야 합니다: {urls!r}")
+            continue
+        out[key] = urls
+    return out
+
+
 def normalize_pruned(payload: dict, to_jpy, reject, adults: int = 1, trip: str = "round") -> list[dict]:
     """下限による省略記録を検証・円換算する。不正な項目だけ拒否し、実行は止めない。
 
     lower_bound はカレンダーの大人 1 人分なので、総額(大人 N 人分)と比べる lower_jpy は ×N で保存する。
-    片道の省略(out/back)は反対方向の確定片道総額 pair_total_jpy(大人 N 人分・円)も足す。"""
+    片道の省略(out/back)は反対方向の確定片道総額 pair_total_jpy(大人 N 人分・円)も足す。
+    区間航空券の省略(out1/out2/back1/back2)は同じ方向のもう一方の区間 + 反対方向の確定片道(大人 N 人分)を足す(×N しない)。"""
     out = []
     for raw in as_items(payload, "pruned", reject):
         ref = str(raw.get("airline", "?")) if isinstance(raw, dict) else "?"
         try:
             p = validate_pruned(raw)
-            if trip == "one-way" and p["pair_total_jpy"] is not None:
+            if trip == "one-way" and p["category"] in ("back1", "back2"):
+                raise ValidationError(f"편도 노선에는 오는 편 구간({p['category']})이 없음")
+            if trip == "one-way" and p["pair_total_jpy"] is not None and p["category"] not in HUB_LEGS:
                 # 片道旅程は反対方向と組み合わせないので、反対方向の金額を足した下限は記録の取り違え
+                # (区間航空券は同じ方向のもう一方の区間の金額を足すので可)
                 raise ValidationError("편도 노선의 생략 기록에는 pair_total_jpy 를 넣지 않음")
         except (ValidationError, TypeError, AttributeError, KeyError, ValueError) as e:
             reject("생략 기록", ref, str(e))
@@ -171,14 +208,20 @@ def preview(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     to_jpy, fx_notes = sales.make_converter(conn, cfg, now.date(), fx_fetcher)
     fares, duplicates = normalize_fares(payload, route, now, cfg.settings["retention"]["snippet_max_age_days"],
                                         to_jpy, lambda k, r, why: rejected.append((k, r, why)))
+    hub_legs, hub_dups = normalize_hub_legs(payload, route, now, cfg.settings["retention"]["snippet_max_age_days"],
+                                            to_jpy, lambda k, r, why: rejected.append((k, r, why)))
+    duplicates += hub_dups  # 区間航空券の重複も数える(hub_legs が無ければ 0 で従来と同じ)
     calendar = normalize_calendar(payload, to_jpy, lambda k, r, why: rejected.append((k, r, why)))
     rep = cfg.settings["report"]
+    # 区間航空券の直接乗り継ぎ組み合わせ(合成片道)を既存の片道と同じ計算に入れる(レポートと同じ)
+    hub_rows, hub_info = hub.combine(hub_legs, route) if hub_legs is not None else ([], None)
+    fares = fares + hub_rows
     passing = report.rank(fares, route)
     all_cands = report.build_candidates([r for r in fares if r["total_jpy"] is not None], route)
     views = vw.build(passing, fares, calendar, route, log_dir, rep["top_n"], report.direction_top_n(rep), all_cands)
     combo = views["top"]
     targets = [c for c in combo if not c.final][: rep["verify_top_n"]]
-    return {
+    out = {
         # ①推奨組み合わせ TOP N(入力日程・確定価格のみ)。N 位の総額 = カレンダー下限で詳細検索を省略する基準(N 件未満なら null = 省略しない)
         "combo_top": [report.describe(i + 1, c, route) for i, c in enumerate(combo)],
         "combo_threshold_jpy": combo[-1].total if len(combo) >= rep["top_n"] else None,
@@ -188,6 +231,16 @@ def preview(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
         "verify_targets": [report.describe(combo.index(c) + 1, c, route) for c in targets],
         "rejected": rejected, "duplicates": duplicates, "fx_notes": fx_notes,
     }
+    if hub_legs is not None:
+        # 区間ごとの確定最安(入力日程、2 番目の区間は翌日を含む)= 区間の省略下限の相手金額(pair)。組み合わせ不可も件数で出す
+        out["hub"] = {
+            "leg_best": hub.leg_best(hub_legs, route, views["input"], vw.input_window),
+            "combined": hub_info["combined"], "out_of_rule_pairs": hub_info["out_of_rule"],
+            "no_time": len(hub_info["no_time"]), "same_flight_dropped": hub_info["same_flight"],
+            "no_time_legs": [f"{x['leg']} {report.flights_text(x)} {x['depart_date']} ({why})"
+                             for x, why in hub_info["no_time"]],
+        }
+    return out
 
 
 def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
@@ -209,17 +262,23 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
     n_sales, n_rechecks = sales.apply_sales(conn, payload, route.key, now, to_jpy, reject)
     # 運賃(この実行フォルダにだけ保存)
     fares, duplicates = normalize_fares(payload, route, now, ret["snippet_max_age_days"], to_jpy, reject)
+    # 区間航空券(直接乗り継ぎ用、fares.json とは別に保存。hub_legs が無い旧形式は何も書かない)
+    hub_legs, hub_dups = normalize_hub_legs(payload, route, now, ret["snippet_max_age_days"], to_jpy, reject)
+    duplicates += hub_dups  # 区間航空券の重複も数える(hub_legs が無ければ 0 で従来と同じ)
 
     pruned = normalize_pruned(payload, to_jpy, reject, route.adults, route.trip)
     calendar = normalize_calendar(payload, to_jpy, reject)
     carrier_sources = carrier_check_of(payload, reject)
+    hub_carriers = hub_carrier_check_of(payload, route, reject)
 
     failures = failures_of(payload, reject)
     expired = expire.run(conn, ret, today, now)
 
     (log_dir / "fares.json").write_text(json.dumps(fares, ensure_ascii=False, indent=2), encoding="utf-8")
+    if hub_legs is not None:
+        (log_dir / "hub_legs.json").write_text(json.dumps(hub_legs, ensure_ascii=False, indent=2), encoding="utf-8")
     text, best, html = report.build_from_log(conn, cfg, route, log_dir, fares, failures, rejected, now, log_root,
-                                             pruned, calendar)
+                                             pruned, calendar, hub_legs)
     (log_dir / "report.md").write_text(text, encoding="utf-8")
     (log_dir / "report.html").write_text(html, encoding="utf-8")
     summary = {
@@ -234,5 +293,10 @@ def ingest(conn: sqlite3.Connection, cfg: Config, log_dir: Path, now: datetime,
         "carriers_checked_at": iso_jst(now) if carrier_sources is not None else None,
         "carrier_check_sources": carrier_sources or [],
     }
+    if hub_legs is not None:
+        summary["hub_legs"] = len(hub_legs)
+    if hub_carriers is not None:
+        # 区間の路線キーごとの運航航空会社確認(prepare の hub_routes[].carrier_check が再利用判定に使う)
+        summary["hub_carriers_checked"] = {k: {"at": iso_jst(now), "sources": v} for k, v in hub_carriers.items()}
     (log_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     return summary
