@@ -9,7 +9,7 @@ from datetime import timedelta
 from fdf import db, hub, ingest, prepare, sales
 from fdf.validate import ValidationError, validate_hub_leg
 from test_core import (BASE_PARAMS, NOW, InputDatesViewTest, LogTestCase, combo, combo_table, fake_fx, fare,
-                       make_cfg, nearby, out_top, ow, route_of, section, seg)
+                       make_cfg, nearby_rows, out_top, ow, route_of, section, seg)
 
 PARAMS = InputDatesViewTest.PARAMS   # 出発 2/11・帰国 2/14・±1日・滞在 2~4泊
 ROUTE_PARAMS = {k: v for k, v in PARAMS.items() if k != "return_date_base"}   # make_route 用(入力帰国日は params.json だけ)
@@ -191,9 +191,14 @@ class HubReportTest(LogTestCase):
         self.assertIn("| 1 | 02-11 | MM MM1 + 7C 7C1 | NRT 08:00→ICN 10:30 · ICN 직접 환승 대기 3시간 · ICN 13:30→BKK 17:30 | "
                       "🔁 직접 환승(ICN) ⚠ 항공권 2장 | ¥33,000 |", out_top(text))
         self.assertIn("[MM](https://example.com/MM) + [7C](https://example.com/7C)", out_top(text))
-        self.assertIn("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥66,000 — 편도+편도 ⚠ 항공권 3장(변경·환불·수하물 따로) "
-                      "MM MM1 + 7C 7C1 🔁 직접 환승(ICN) ⚠ 항공권 2장 ¥33,000 ([MM](https://example.com/MM) + "
-                      "[7C](https://example.com/7C)) + [VZ VZ2 ✅ 직항 ¥33,000](https://example.com/VZ)", nearby(text))
+        row = nearby_rows(text)[0]
+        self.assertEqual(row["총액"], "¥66,000")
+        self.assertIn("편도+편도 ⚠ 항공권 3장", row["구성"])
+        self.assertIn("MM1 + 7C1 · 🔁 직접 환승(ICN) ⚠ 항공권 2장", row["출국편(현지)"])
+        self.assertIn("ICN 직접 환승 대기 3시간", row["출국편(현지)"])
+        self.assertIn("VZ2 · ✅ 직항", row["귀국편(현지)"])
+        self.assertEqual(row["링크"], "[MM 예약](https://example.com/MM) + [7C 예약](https://example.com/7C) + "
+                         "[VZ 예약](https://example.com/VZ)")
         hub_sec = section(text, "직접 환승 구간 항공권")
         self.assertIn("구간 항공권 2건 (가는 편 1구간 1 · 2구간 1, 오는 편 1구간 0 · 2구간 0) → 직접 환승 조합 1건", hub_sec)
         self.assertIn("같은 공항 환승 180분 이상, 공항 이동(예: GMP→ICN) 300분 이상(같은 도시 공항끼리만, 예: 부산↔인천 불가), "
@@ -527,9 +532,9 @@ class HubReviewFixTest(LogTestCase):
         self.assertIn("가는 편 02-11 " + expect, combo_table(text))
         self.assertIn("- 일정: 가는 편 02-11 " + expect, combo(text))
         self.assertIn(expect, out_top(text))
-        self.assertIn("(2구간 02-12 출발)", nearby(text))
+        self.assertIn(expect, nearby_rows(text)[0]["출국편(현지)"])
         html = (log_dir / "report.html").read_text(encoding="utf-8")
-        self.assertIn(expect, html)
+        self.assertIn(expect, html.split("<h2>④")[1].split("<h2>⑤")[0])
         # 総額比較不可の表(日付欄)にも出す
         legs[1] = hl("ICN", "BKK", "2027-02-12", "09:00", "13:00", no="7C5", price=15000, bag=None)
         _, text, log_dir = self.run_once({"fares": [], "hub_legs": legs}, now=NOW + timedelta(seconds=1), **PARAMS)

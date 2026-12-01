@@ -1,0 +1,307 @@
+{
+  "run_started_at": "2026-12-01T11:15:59+09:00",
+  "sales": [
+    {
+      "sale_id": "AK-2026-11-25th",
+      "airline": "AK",
+      "name": "에어아시아 그룹 25주년 편도 기본 운임 25% 할인(D7 포함, 세금·부가서비스 별도)",
+      "market": "OTHER",
+      "source_url": "https://newsroom.airasia.com/news/airasia-celebrates-its-25th-birthday-with-25-off-all-seats-on-all-flights",
+      "sale_start": "2026-11-30",
+      "sale_end": "2026-12-08",
+      "travel_start": "2027-01-11",
+      "travel_end": "2027-10-23",
+      "route_key": "*",
+      "covers_route": true,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "XJ-2026-11-25th",
+      "airline": "XJ",
+      "name": "타이 에어아시아 X 25주년 편도 기본 운임 25% 할인(나리타–돈므앙 포함)",
+      "market": "TH",
+      "source_url": "https://newsroom-airasia.squarespace.com/news/airasia-celebrates-its-25th-birthday-with-a-massive-promo-25-off-all-seats-all-flights",
+      "sale_start": "2026-11-30",
+      "sale_end": "2026-12-08",
+      "travel_start": "2027-01-11",
+      "travel_end": "2027-10-23",
+      "route_key": "*",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "TG-2026-12-getaway",
+      "airline": "TG",
+      "name": "일본발 국제선 Getaway For Less(쿠알라룸푸르 포함, 타이항공 운항편)",
+      "market": "JP",
+      "source_url": "https://www.thaiairways.com/en-jp/content/offers-Promotions/special-offers/getaway-for-less/",
+      "sale_end": "2026-12-15",
+      "travel_start": "2027-02-01",
+      "travel_end": "2027-03-31",
+      "route_key": "*",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "KE-2026-11-winter-europe",
+      "airline": "KE",
+      "name": "대한항공 일본 판매 겨울 유럽행 기간 한정 운임",
+      "market": "JP",
+      "source_url": "https://www.koreanair.com/contents/promotion/list/2026/2060-eur",
+      "sale_end": "2026-12-08",
+      "travel_end": "2027-06-30",
+      "route_key": "*",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "KE-2026-11-germany-early",
+      "airline": "KE",
+      "name": "독일 출발 일본·동남아·대양주 사전 예매 일부 운임 최대 10% 할인",
+      "market": "OTHER",
+      "source_url": "https://www.koreanair.com/contents/promotion/list/2026/2611fra?hc=de&hl=ko",
+      "sale_start": "2026-11-06",
+      "sale_end": "2026-12-05",
+      "travel_start": "2026-11-06",
+      "travel_end": "2027-11-10",
+      "route_key": "*",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "7C-2026-12-kakao",
+      "airline": "7C",
+      "name": "한국 출발 원화 결제 카카오페이 조건별 최대 10만원 즉시 할인(일별 선착순, 일부 카드 조건)",
+      "market": "KR",
+      "source_url": "https://www.jejuair.net/ko/event/eventDetail.do?eventNo=0000004520",
+      "sale_start": "2026-12-01",
+      "sale_end": "2026-12-31",
+      "travel_start": "2026-12-01",
+      "travel_end": "2027-03-27",
+      "route_key": "*",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "TW-2026-11-nagoya",
+      "airline": "TW",
+      "name": "인천–나고야 신규 취항 8% 할인 및 조건별 2만원 쿠폰",
+      "market": "KR",
+      "source_url": "https://www.trinityairways.com/app/promotion/event/being",
+      "sale_start": "2026-11-23",
+      "sale_end": "2026-12-06",
+      "travel_start": "2026-12-18",
+      "travel_end": "2027-03-27",
+      "route_key": "SEL-NGO",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "TW-2026-11-thailand",
+      "airline": "TW",
+      "name": "인천·대구발 방콕 및 인천발 치앙마이 최대 20% 할인 및 쿠폰",
+      "market": "KR",
+      "source_url": "https://www.trinityairways.com/app/promotion/event/being",
+      "sale_start": "2026-11-16",
+      "sale_end": "2026-12-13",
+      "travel_end": "2027-03-27",
+      "route_key": "*",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "VZ-2026-10-vztm20",
+      "airline": "VZ",
+      "name": "방콕 수완나품–쿠알라룸푸르 왕복 기본 운임 VZTM20 최대 20% 할인",
+      "market": "TH",
+      "source_url": "https://www.telecomlover.com/2026/10/24/vietjet-thailand-tourism-malaysia-kuala-lumpur-flights-discount/",
+      "sale_start": "2026-10-24",
+      "sale_end": "2026-12-31",
+      "travel_start": "2026-10-24",
+      "travel_end": "2026-12-31",
+      "route_key": "BKK-KUL",
+      "covers_route": false,
+      "official": false,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "7C-2026-11-last-minute",
+      "airline": "7C",
+      "name": "11~12월 국내선·국제선 임박 특가",
+      "market": "KR",
+      "source_url": "https://www.jejuair.net/ko/event/eventDetail.do?eventNo=0000004499",
+      "sale_start": "2026-11-25",
+      "sale_end": "2026-11-27",
+      "travel_start": "2026-11-25",
+      "travel_end": "2026-12-31",
+      "route_key": "*",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "KE-2026-10-nrt-cju",
+      "airline": "KE",
+      "name": "나리타–제주 직항 왕복 항공권 10% 쿠폰",
+      "market": "JP",
+      "source_url": "https://www.koreanair.com/contents/promotion/list/2026/2610-cju",
+      "sale_start": "2026-10-19",
+      "sale_end": "2026-11-30",
+      "travel_start": "2026-11-02",
+      "travel_end": "2027-01-31",
+      "route_key": "TYO-CJU",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    },
+    {
+      "sale_id": "KE-2026-11-kakao-europe",
+      "airline": "KE",
+      "name": "한국 출발 유럽 일반석 카카오페이 8% 할인",
+      "market": "KR",
+      "source_url": "https://www.koreanair.com/contents/promotion/list/2026/2611kapay?pageNum=1",
+      "sale_start": "2026-11-06",
+      "sale_end": "2026-11-30",
+      "travel_start": "2026-12-01",
+      "travel_end": "2027-03-27",
+      "route_key": "*",
+      "covers_route": false,
+      "official": true,
+      "verified_at": "2026-12-01T11:34:51+09:00"
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://newsroom.airasia.com/news/airasia-celebrates-its-25th-birthday-with-25-off-all-seats-on-all-flights",
+      "airline": "AK",
+      "market": "OTHER",
+      "kind": "press",
+      "ok": true
+    },
+    {
+      "url": "https://newsroom-airasia.squarespace.com/news/airasia-celebrates-its-25th-birthday-with-a-massive-promo-25-off-all-seats-all-flights",
+      "airline": "XJ",
+      "market": "TH",
+      "kind": "press",
+      "ok": true
+    },
+    {
+      "url": "https://www.thaiairways.com/en-jp/content/offers-Promotions/special-offers/getaway-for-less/",
+      "airline": "TG",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.koreanair.com/contents/promotion/list/2026/2060-eur",
+      "airline": "KE",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.jejuair.net/ko/event/eventDetail.do?eventNo=0000004520",
+      "airline": "7C",
+      "market": "KR",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.jal.co.jp/jp/ja/inter/special/sale/se-asia/",
+      "airline": "JL",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.ana.co.jp/ja/jp/international/theme/special_prj/",
+      "airline": "NH",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.koreanair.com/contents/promotion/list",
+      "airline": "KE",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.trinityairways.com/app/promotion/event/being",
+      "airline": "TW",
+      "market": "KR",
+      "kind": "sale_page",
+      "ok": true
+    },
+    {
+      "url": "https://www.zipair.net/ja/promotion",
+      "airline": "ZG",
+      "market": "JP",
+      "kind": "sale_page",
+      "ok": true
+    }
+  ],
+  "failures": [
+    {
+      "target": "ZIPAIR",
+      "reason": "공식 프로모션·최근 공지에서 유효한 기간 한정 항공권 특가를 확인하지 못함"
+    },
+    {
+      "target": "Peach",
+      "reason": "공개 공식 자료에서 12월 1일에 판매 중이거나 예정된 항공권 특가를 확인하지 못함"
+    },
+    {
+      "target": "ANA",
+      "reason": "공식 국제선 타임세일 11월 30일 종료. 새 기간 한정 항공권 행사 미확인"
+    },
+    {
+      "target": "JAL",
+      "reason": "공식 국제선 블랙프라이데이 11월 30일 종료. 새 기간 한정 항공권 행사 미확인"
+    },
+    {
+      "target": "아시아나항공",
+      "reason": "공식 이벤트 목록과 개별 회차의 상세 조건을 원문에서 확인하지 못함"
+    },
+    {
+      "target": "진에어",
+      "reason": "일본어·한국어 공개 검색에서 판매·탑승 조건이 확인된 신규 항공권 행사 미확인"
+    },
+    {
+      "target": "에어부산",
+      "reason": "공개 이벤트 목록에서 판매 기간과 노선이 확인된 신규 항공권 행사 미확인"
+    },
+    {
+      "target": "에어서울",
+      "reason": "공개 이벤트 목록의 항공권 행사 상세 조건 미확인"
+    },
+    {
+      "target": "이스타항공",
+      "reason": "공개 검색에서 확인된 최근 특가들은 종료. 신규 행사 원문 미확인"
+    },
+    {
+      "target": "말레이시아항공",
+      "reason": "공식 한국 프로모션의 부산 재취항 운임은 별도 특가 종료일 미확인. 항공권·호텔 패키지는 항공권 단독 조사에서 제외"
+    },
+    {
+      "target": "에어프레미아",
+      "reason": "공식 홈페이지에서 면세 혜택은 확인했으나 기간 한정 항공권 특가 미확인"
+    },
+    {
+      "target": "파라타항공",
+      "reason": "공개 웹검색에서 판매 기간·대상 노선이 확인된 항공권 특가 미확인"
+    },
+    {
+      "target": "트리니티항공 연말 선물전·제휴 결제 행사",
+      "reason": "공식 목록에서 판매 일정은 확인했으나 상세 대상 노선·탑승 기간 미확인"
+    }
+  ]
+}

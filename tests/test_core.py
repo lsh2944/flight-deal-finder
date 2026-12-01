@@ -75,10 +75,13 @@ def nearby(text):
     return section(text, "④ 주변 날짜 포함")
 
 
-def nearby_lines(text):
-    """④の順位付きの行(先頭の「N. 」を除く)。"""
-    import re
-    return [re.sub(r"^\d+\. ", "", ln) for ln in nearby(text).splitlines() if re.match(r"^\d+\. ", ln)]
+def nearby_rows(text):
+    """④の表を列名で参照できるようにする。"""
+    lines = [line.strip("|").split(" | ") for line in nearby(text).splitlines() if line.startswith("| ")]
+    if not lines:
+        return []
+    headers, *rows = lines
+    return [dict(zip(map(str.strip, headers), map(str.strip, row), strict=True)) for row in rows]
 
 
 def by_date(text):
@@ -471,18 +474,20 @@ class InputDatesViewTest(LogTestCase):
         self.assertIn("| 2 | ¥68,000 |", top)
         self.assertNotIn("¥58,000", top)                              # 入力日程外の確定運賃は①に入らない
         self.assertIn("[ZIPAIR](https://example.com/book?d=2027-02-11)", top)
-        near = nearby(text)
         # fare_basis のない旧カレンダーは往復内訳扱い → 同じ航空会社どうしだけ合算
-        self.assertIn("02-12 출발 · 02-15 귀국 (3박) ≈¥100,000", near)
-        self.assertIn("ZG 달력·왕복 내역 02-12 ≈¥70,000", near)
-        self.assertIn("(입력 날짜 1위 대비 +¥51,000)", near)
+        est = next(row for row in nearby_rows(text) if row["총액"] == "≈¥100,000")
+        self.assertIn("02-12 · ZG 달력·왕복 내역", est["출국편(현지)"])
+        self.assertIn("≈¥70,000", est["출국편(현지)"])
+        self.assertIn("02-15 · ZG 달력·왕복 내역", est["귀국편(현지)"])
+        self.assertEqual(est["구성"], "3박 · 왕복 내역")
+        self.assertEqual(est["입력 날짜 1위 대비"], "+¥51,000")
         self.assertNotIn("≈¥100,000", top)                            # 推定は TOP に混ぜない
         self.assertEqual(len(summary["calendar"]), 2)
         self.assertEqual({e["fare_basis"] for e in summary["calendar"]}, {"round-split"})
         self.assertTrue(any(k == "달력" for k, _, _ in summary["rejected"]))
         html = (log_dir / "report.html").read_text(encoding="utf-8")
         for needle in ("① 추천 조합 TOP 5", "예약 →", "https://example.com/book?d=2027-02-11",
-                       "≈¥100,000", "02-12 출발 · 02-15 귀국", "② 출국 편도 TOP 10", "③ 귀국 편도 TOP 10", "④ 주변 날짜 포함", "⑤ 날짜별 편도 TOP 10"):
+                       "≈¥100,000", "02-12 · ZG 달력·왕복 내역", "② 출국 편도 TOP 10", "③ 귀국 편도 TOP 10", "④ 주변 날짜 포함", "⑤ 날짜별 편도 TOP 10"):
             self.assertIn(needle, html)
 
 
@@ -983,7 +988,9 @@ class AdultsTest(LogTestCase):
         self.assertIn("| 02-12 | ZG (달력) | 시각 미확인 | ✅ 직항 | ≈¥60,000 (1인 ¥30,000) |", out)   # 1人 30,000 × 2
         self.assertIn("1인 ¥30,000 × 2명", out)
         self.assertNotIn("≈¥30,000", out)
-        self.assertIn("03-02 출발 ≈¥40,000", nearby(text))           # 入力日程外だけが周辺推定
+        row = next(row for row in nearby_rows(text) if row["총액"] == "≈¥40,000 (1인 ¥20,000)")
+        self.assertIn("03-02 · VZ 달력", row["출국편(현지)"])       # 入力日程外だけが周辺推定
+        self.assertNotIn("귀국편(현지)", row)
         self.assertNotIn("③", text)
         html = (log_dir / "report.html").read_text(encoding="utf-8")
         self.assertIn("≈¥60,000", html)
@@ -1059,7 +1066,8 @@ class MixedAirlineTest(LogTestCase):
         self.assertIn("| 2 | ¥61,000 | 편도+편도 ⚠ 항공권 2장", top)
 
     def test_estimates_separate_and_pairing_rules(self):
-        fares = [self.round_fare(), ow("out", "2027-02-11", "JL", 25000)]            # 往復 68,000 / JL 片道 28,000
+        fares = [self.round_fare(), ow("out", "2027-02-11", "JL", 25000,             # 往復 68,000 / JL 片道 28,000
+                 segments=[seg("JL", "JL1", "NRT", "BKK", "2027-02-11T13:20", "2027-02-11T18:35")])]
         calendar = [
             cal("ZG", "out", "2027-02-10", 20000, "round-split"),
             cal("JL", "back", "2027-02-13", 10000, "round-split"),   # 他社の往復内訳とは組まない
@@ -1068,25 +1076,34 @@ class MixedAirlineTest(LogTestCase):
             cal("VZ", "back", "2027-02-15", 16000, "one-way"),       # AK+VZ = 31,000(他社の片道どうし)
         ]
         _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **self.PARAMS)
-        lines = nearby_lines(text)
-        self.assertEqual(len(lines), 4)
-        self.assertTrue(lines[0].startswith("≈ 추정 02-12 출발 · 02-15 귀국 (3박) ≈¥31,000 — [AK 달력 02-12 ≈¥15,000]"))
-        self.assertIn("⚠ 항공권 2장", lines[0])
-        self.assertIn("(입력 날짜 1위 대비 −¥37,000)", lines[0])
+        rows = nearby_rows(text)
+        self.assertEqual([row["총액"] for row in rows], ["≈¥31,000", "≈¥44,000", "≈¥45,000", "¥68,000"])
+        self.assertEqual(rows[0]["상태"], "≈ 추정")
+        self.assertIn("02-12 · AK 달력", rows[0]["출국편(현지)"])
+        self.assertIn("02-15 · VZ 달력", rows[0]["귀국편(현지)"])
+        self.assertIn("⚠ 항공권 2장", rows[0]["구성"])
+        self.assertEqual(rows[0]["입력 날짜 1위 대비"], "−¥37,000")
         # 片道カレンダー + 確定片道(JL 2/11 28,000)
-        self.assertTrue(lines[1].startswith("≈ 추정 02-11 출발 · 02-15 귀국 (4박) ≈¥44,000 — [JL JL1 02-11 ¥28,000]"))
-        self.assertTrue(lines[2].startswith("≈ 추정 02-10 출발 · 02-13 귀국 (3박) ≈¥45,000 — [ZG 달력·왕복 내역 02-10"))
+        outbound, inbound = rows[1]["출국편(현지)"], rows[1]["귀국편(현지)"]
+        self.assertEqual(outbound, "02-11 · JL1 · ✅ 직항 · NRT 13:20→BKK 18:35 · ¥28,000")
+        self.assertEqual(inbound, "02-15 · VZ 달력 · ✅ 직항 · 편명·시각 미확인 · ≈¥16,000")
+        self.assertIn("02-10 · ZG 달력·왕복 내역", rows[2]["출국편(현지)"])
         # 入力日程の確定も④に入る(①と重複して見えてよい)
-        self.assertTrue(lines[3].startswith("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000 — 왕복"))
-        self.assertTrue(lines[3].endswith("(입력 날짜)"))
+        self.assertTrue(rows[3]["상태"].startswith("● 확정"))
+        self.assertEqual(rows[3]["구성"], "3박 · 왕복")
+        self.assertEqual(rows[3]["입력 날짜 1위 대비"], "입력 날짜 · 기준")
         near = nearby(text)
         self.assertNotIn("≈¥30,000", near)          # ZG 往路(往復内訳) + JL 復路(往復内訳) は組まない
-        self.assertNotIn("02-12 출발 · 02-13 귀국", near)   # 片道カレンダーと往復内訳も組まない
+        self.assertFalse(any(row["출국편(현지)"].startswith("02-12") and row["귀국편(현지)"].startswith("02-13")
+                             for row in rows))               # 片道カレンダーと往復内訳も組まない
         top = combo_table(text)
         self.assertNotIn("¥31,000", top)            # 推定は ① に混ぜない
         self.assertIn("| 1 | ¥68,000 | 왕복 |", top)
         html = (log_dir / "report.html").read_text(encoding="utf-8")
-        self.assertIn("02-12 출발 · 02-15 귀국 (3박) ≈¥31,000", html)
+        html_nearby = html.split("<h2>④")[1].split("<h2>⑤")[0]
+        self.assertIn('<th scope="col">출국편(현지)</th>', html_nearby)
+        self.assertIn(f'<td class="wrap">{outbound}</td><td class="wrap">{inbound}</td>', html_nearby)
+        self.assertIn("<td>≈¥31,000</td>", html_nearby)
 
     def test_old_calendar_without_fare_basis_is_round_split(self):
         from fdf import report, views
@@ -1101,9 +1118,9 @@ class MixedAirlineTest(LogTestCase):
             {"airline": "JL", "direction": "back", "date": "2027-02-13", "price": 10000, "currency": "JPY", "stops": 0,
              "price_jpy": 10000, "source_url": "https://example.com/j", "booking_url": None}]
         text, _, _ = report.build_from_log(self.conn, cfg, route, log_dir, fares, [], [], NOW, calendar=old)
-        lines = nearby_lines(text)
-        self.assertEqual(len(lines), 1)                                # 入力日程の確定だけ(他社の往復内訳は組まない)
-        self.assertTrue(lines[0].startswith("● 확정"))
+        rows = nearby_rows(text)
+        self.assertEqual(len(rows), 1)                                # 入力日程の確定だけ(他社の往復内訳は組まない)
+        self.assertTrue(rows[0]["상태"].startswith("● 확정"))
         self.assertIn("편도 운임 기록이 없습니다", out_top(text))     # 往復内訳は②③⑤にも出ない
         self.assertIn("편도 운임 기록이 없습니다", back_top(text))
         self.assertNotIn("(달력)", by_date(text))
@@ -1223,7 +1240,8 @@ class MixedAirlineTest(LogTestCase):
     def test_neighbor_mixes_confirmed_and_estimates(self):
         fares = [self.round_fare(),                                                     # 入力日程 68,000(①)
                  fare(site="MH", depart_date="2027-02-10", return_date="2027-02-13",
-                      segments=[seg("MH", "MH1", "NRT", "BKK")], return_segments=[seg("MH", "MH2", "BKK", "NRT")],
+                      segments=[seg("MH", "MH1", "NRT", "BKK", "2027-02-10T20:00", "2027-02-11T01:30")],
+                      return_segments=[seg("MH", "MH2", "BKK", "NRT", "2027-02-13T09:30", "2027-02-13T17:00")],
                       price=50000),                                                     # 周辺の往復 58,000
                  ow("out", "2027-02-12", "JL", 25000), ow("back", "2027-02-15", "VZ", 30000)]   # 周辺の片道2枚 61,000
         calendar = [cal("MH", "out", "2027-02-10", 20000, "round-split"),
@@ -1234,16 +1252,21 @@ class MixedAirlineTest(LogTestCase):
                     cal("JL", "out", "2027-02-12", 15000, "one-way")]        # JL+VZ 48,000 は確定と同じ日程・構成 → 出さない
         _, text, log_dir = self.run_once({"fares": fares, "calendar": calendar}, **self.PARAMS)
         self.assertIn("검색 범위 전체 최저 총액 ¥58,000", text)
-        lines = nearby_lines(text)
-        self.assertEqual(len(lines), 5)
-        self.assertTrue(lines[0].startswith("● 확정 02-10 출발 · 02-13 귀국 (3박) ¥58,000 — 왕복 [MH MH1/MH2 ✅ 직항]"))
-        self.assertIn("· 검색 화면 (입력 날짜 1위 대비 −¥10,000)", lines[0])
-        self.assertTrue(lines[1].startswith("≈ 추정 02-10 출발 · 02-14 귀국 (4박) ≈¥58,000 — [MH 달력·왕복 내역"))
-        self.assertTrue(lines[2].startswith("≈ 추정 02-10 출발 · 02-13 귀국 (3박) ≈¥60,000 — [ZG 달력·왕복 내역"))
-        self.assertTrue(lines[3].startswith("● 확정 02-12 출발 · 02-15 귀국 (3박) ¥61,000 — 편도+편도 ⚠ 항공권 2장(변경·환불·수하물 따로) "
-                                            "[JL JL1 ✅ 직항 ¥28,000](https://example.com/a) + [VZ VZ2 ✅ 직항 ¥33,000]"))
-        self.assertTrue(lines[4].startswith("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000"))
-        self.assertTrue(lines[4].endswith("(입력 날짜)"))
+        rows = nearby_rows(text)
+        self.assertEqual([row["총액"] for row in rows], ["¥58,000", "≈¥58,000", "≈¥60,000", "¥61,000", "¥68,000"])
+        self.assertEqual(rows[0]["상태"], "● 확정 · 검색 화면")
+        self.assertEqual(rows[0]["입력 날짜 1위 대비"], "−¥10,000")
+        self.assertEqual(rows[0]["출국편(현지)"], "02-10 · MH1 · ✅ 직항 · NRT 20:00→BKK 01:30 · 02-11 도착")
+        self.assertEqual(rows[0]["귀국편(현지)"], "02-13 · MH2 · ✅ 직항 · BKK 09:30→NRT 17:00")
+        self.assertIn("02-10 · MH 달력·왕복 내역", rows[1]["출국편(현지)"])
+        self.assertIn("02-14 · MH 달력·왕복 내역", rows[1]["귀국편(현지)"])
+        self.assertIn("02-10 · ZG 달력·왕복 내역", rows[2]["출국편(현지)"])
+        self.assertIn("02-13 · ZG 달력·왕복 내역", rows[2]["귀국편(현지)"])
+        self.assertIn("편도+편도 ⚠ 항공권 2장", rows[3]["구성"])
+        self.assertIn("JL1", rows[3]["출국편(현지)"])
+        self.assertIn("VZ2", rows[3]["귀국편(현지)"])
+        self.assertEqual(rows[3]["링크"].count("https://"), 2)
+        self.assertEqual(rows[4]["입력 날짜 1위 대비"], "입력 날짜 · 기준")
         self.assertNotIn("≈¥45,000", text)
         self.assertNotIn("≈¥48,000", text)
         top = combo_table(text)
@@ -1251,8 +1274,11 @@ class MixedAirlineTest(LogTestCase):
         self.assertNotIn("¥61,000", top)
         self.assertIn("대상: 출발 2027-02-10~2027-02-12 · 귀국 2027-02-13~2027-02-15 · 체류 2~4박 (입력 날짜 포함)", nearby(text))
         html = (log_dir / "report.html").read_text(encoding="utf-8")
-        for ln in lines:                                       # md と html は同じ内容(リンク表記だけ違う)
-            self.assertIn(ln.split(" — ")[0], html)
+        html_nearby = html.split("<h2>④")[1].split("<h2>⑤")[0]
+        for row in rows:                                       # md と html は同じ内容(リンク表記だけ違う)
+            self.assertIn(f"<td>{row['총액']}</td>", html_nearby)
+            self.assertIn(row["출국편(현지)"], html_nearby)
+            self.assertIn(row["귀국편(현지)"], html_nearby)
         self.assertIn("MH 예약", html)
 
     def test_neighbor_always_has_cheapest_confirmed(self):
@@ -1260,24 +1286,27 @@ class MixedAirlineTest(LogTestCase):
                     + [cal("VZ", "back", d, 10000, "one-way") for d in ("2027-02-13", "2027-02-14", "2027-02-15")])
         # 推定(20,000)が 7 件あり確定(68,000)より安い → 5 件目を最安の確定に置き換える
         _, text, log_dir = self.run_once({"fares": [self.round_fare()], "calendar": calendar}, **self.PARAMS)
-        lines = nearby_lines(text)
-        self.assertEqual(len(lines), 5)
-        self.assertTrue(all(ln.startswith("≈ 추정") for ln in lines[:4]))
-        self.assertTrue(lines[4].startswith("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000"))
-        self.assertIn("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000", (log_dir / "report.html").read_text(encoding="utf-8"))
+        rows = nearby_rows(text)
+        self.assertEqual(len(rows), 5)
+        self.assertTrue(all(row["상태"] == "≈ 추정" for row in rows[:4]))
+        self.assertTrue(rows[4]["상태"].startswith("● 확정"))
+        self.assertEqual(rows[4]["총액"], "¥68,000")
+        html = (log_dir / "report.html").read_text(encoding="utf-8")
+        self.assertIn("<td>¥68,000</td>", html.split("<h2>④")[1].split("<h2>⑤")[0])
         # 確定がすでに上位にあれば置き換えない(5 件目は推定のまま、高い確定は出ない)
         cheap = fare(site="MH", depart_date="2027-02-10", return_date="2027-02-13", price=1000,
                      segments=[seg("MH", "MH1", "NRT", "BKK")], return_segments=[seg("MH", "MH2", "BKK", "NRT")])
         _, text2, _ = self.run_once({"fares": [self.round_fare(), cheap], "calendar": calendar},
                                     now=NOW + timedelta(seconds=1), **self.PARAMS)
-        lines2 = nearby_lines(text2)
-        self.assertEqual(len(lines2), 5)
-        self.assertTrue(lines2[0].startswith("● 확정 02-10 출발 · 02-13 귀국 (3박) ¥9,000"))
-        self.assertTrue(all(ln.startswith("≈ 추정") for ln in lines2[1:]))
+        rows2 = nearby_rows(text2)
+        self.assertEqual(len(rows2), 5)
+        self.assertTrue(rows2[0]["상태"].startswith("● 확정"))
+        self.assertEqual(rows2[0]["총액"], "¥9,000")
+        self.assertTrue(all(row["상태"] == "≈ 추정" for row in rows2[1:]))
         self.assertNotIn("¥68,000", nearby(text2))
         # 確定がなければ推定だけのまま
         _, text3, _ = self.run_once({"fares": [], "calendar": calendar}, now=NOW + timedelta(seconds=2), **self.PARAMS)
-        self.assertTrue(all(ln.startswith("≈ 추정") for ln in nearby_lines(text3)))
+        self.assertTrue(all(row["상태"] == "≈ 추정" for row in nearby_rows(text3)))
 
     def test_neighbor_confirmed_outside_window_hidden(self):
         far = fare(site="MH", depart_date="2027-02-12", return_date="2027-02-16", price=30000,
@@ -1285,12 +1314,14 @@ class MixedAirlineTest(LogTestCase):
         _, text, _ = self.run_once({"fares": [self.round_fare(), far]}, **self.PARAMS)   # 帰国 2/16 は範囲(2/13~2/15)外
         self.assertIn("검색 범위 전체 최저 총액 ¥38,000", text)
         self.assertNotIn("02-16", nearby(text))
-        self.assertTrue(nearby_lines(text)[0].startswith("● 확정 02-11 출발 · 02-14 귀국 (3박) ¥68,000"))
+        row = nearby_rows(text)[0]
+        self.assertTrue(row["상태"].startswith("● 확정"))
+        self.assertEqual(row["총액"], "¥68,000")
         # 範囲外の確定しかなければ「最安の ● を必ず入れる」も適用しない
         calendar = [cal("AK", "out", "2027-02-11", 10000, "one-way"), cal("VZ", "back", "2027-02-14", 10000, "one-way")]
         _, text2, _ = self.run_once({"fares": [far], "calendar": calendar}, now=NOW + timedelta(seconds=1), **self.PARAMS)
-        self.assertTrue(nearby_lines(text2))
-        self.assertTrue(all(ln.startswith("≈ 추정") for ln in nearby_lines(text2)))
+        self.assertTrue(nearby_rows(text2))
+        self.assertTrue(all(row["상태"] == "≈ 추정" for row in nearby_rows(text2)))
 
     def test_neighbor_confirmed_tie_prefers_final(self):
         fares = [fare(site="MH", depart_date="2027-02-10", return_date="2027-02-13", price=50000,
@@ -1298,9 +1329,9 @@ class MixedAirlineTest(LogTestCase):
                  fare(site="JL", depart_date="2027-02-12", return_date="2027-02-15", price=50000, confidence="final",
                       segments=[seg("JL", "JL1", "NRT", "BKK")], return_segments=[seg("JL", "JL2", "BKK", "NRT")])]
         _, text, _ = self.run_once({"fares": fares}, **self.PARAMS)
-        lines = nearby_lines(text)
-        self.assertIn("JL JL1/JL2", lines[0])                           # 同額なら最終確認が先
-        self.assertIn("MH MH1/MH2", lines[1])
+        rows = nearby_rows(text)
+        self.assertIn("JL1", rows[0]["출국편(현지)"])                 # 同額なら最終確認が先
+        self.assertIn("MH1", rows[1]["출국편(현지)"])
 
     def test_estimates_skip_failed_confirmed_and_recorded_detail(self):
         t = ("2027-02-10T18:00", "2027-02-10T23:00")
@@ -1315,10 +1346,10 @@ class MixedAirlineTest(LogTestCase):
         _, text, _ = self.run_once({"fares": fares, "calendar": calendar}, out_depart_window=["08:00", "12:00"],
                                    **self.PARAMS)
         near = nearby(text)
-        self.assertIn("AK 달력 02-11", near)                              # 対照: 詳細のない日は推定を出す
+        self.assertIn("02-11 · AK 달력", near)                            # 対照: 詳細のない日は推定を出す
         self.assertNotIn("MH 달력", near)
         self.assertNotIn("JL 달력", near)
-        self.assertNotIn("MH MH1", near)                                  # 時間帯外の確定自体も出さない
+        self.assertNotIn("MH1", near)                                    # 時間帯外の確定自体も出さない
         self.assertIn("이 날짜의 편도 운임 기록이 없습니다", date_block(text, "출국 02-12"))   # ⑤も時間帯外の詳細が ≈ を隠す
         self.assertNotIn("JL", date_block(text, "출국 02-12"))
 
@@ -1359,8 +1390,7 @@ class MixedAirlineTest(LogTestCase):
                  ("2027-02-12", "2027-02-14", 54000), ("2027-02-11", "2027-02-15", 55000)]
         fares = [fare(depart_date=d, return_date=r, price=p) for d, r, p in pairs]
         _, text, _ = self.run_once({"fares": fares}, **self.PARAMS)
-        lines = nearby_lines(text)
-        self.assertEqual([ln.split(" — ")[0].split(") ")[-1] for ln in lines],
+        self.assertEqual([row["총액"] for row in nearby_rows(text)],
                          ["¥58,000", "¥59,000", "¥60,000", "¥61,000", "¥62,000"])
         self.assertNotIn("¥63,000", nearby(text))
 

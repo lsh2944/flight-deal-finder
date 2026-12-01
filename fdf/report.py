@@ -357,10 +357,6 @@ def previous_best(log_root: Path, current_dir: Path, route) -> tuple[float, str]
     return best
 
 
-def _md_dates(d: str, r: str | None) -> str:
-    return f"{d[5:]} 출발" + (f" · {r[5:]} 귀국 ({vw._nights(d, r)}박)" if r else "")
-
-
 def input_label(inp: dict, route) -> str:
     dep = inp["depart_start"] + (f"~{inp['depart_end']}" if inp["depart_end"] != inp["depart_start"] else "")
     if route.trip != "round":
@@ -391,52 +387,73 @@ def window_label(win: tuple[str, str]) -> str:
     return win[0] if win[0] == win[1] else f"{win[0]}~{win[1]}"
 
 
-def _diff(total: float, base: float | None) -> str:
-    return "" if base is None else f" (입력 날짜 1위 대비 {'+' if total >= base else '−'}{yen(abs(total - base))})"
+def _neighbor_leg(fare: dict, leg: list[dict], day: str, price: float | None = None) -> str:
+    """④の片方向の便名・経路・現地時刻。往復運賃でも方向別の区間だけを表示する。"""
+    flights = " + ".join(s.get("flight_no") or f"{s['carrier']} 편명 미확인" for s in leg)
+    if fare.get("hub_parts"):
+        path, times = hub_mark(fare), _hub_text(fare)
+    else:
+        path = "✅ 직항" if len(leg) == 1 else "🔁 환승"
+        if fare.get("self_transfer"):
+            path += " ⚠ 별도 발권"
+        times = _segment_text(leg[0]) if len(leg) == 1 else _leg_text(leg)
+    arrival = leg[-1].get("arrive")
+    arrival_day = f" · {arrival[5:10]} 도착" if arrival and arrival[:10] != day else ""
+    total = f" · {yen(price)}" if price is not None else ""
+    return f"{day[5:]} · {flights} · {path} · {times.replace('?', '미확인')}{arrival_day}{total}"
 
 
-def _est_part(p: dict) -> str:
-    if p["kind"] == vw.CALENDAR:
-        basis = "" if p["basis"] == vw.ONE_WAY else "·왕복 내역"
-        return f"{p['airline']} 달력{basis} {p['date'][5:]} ≈{yen(p['total'])}"
-    f = p["fare"]
-    if f.get("hub_parts"):
-        return f"{flights_text(f)} {hub_mark(f)} {p['date'][5:]}{hub_date_note(f)} {yen(p['total'])}"
-    return f"{f['carriers']} {f['flight_nos'] or ''} {p['date'][5:]} {yen(p['total'])}".replace("  ", " ")
+def _neighbor_calendar_leg(part: dict) -> str:
+    basis = "달력" if part["basis"] == vw.ONE_WAY else "달력·왕복 내역"
+    path = "✅ 직항" if part["stops"] == 0 else "🔁 경유(경유지 미확인)"
+    return (f"{part['date'][5:]} · {part['airline']} {basis} · {path} · 편명·시각 미확인"
+            f" · ≈{yen(part['total'])}")
 
 
-def _confirmed_part(p: dict, route, with_price: bool) -> str:
-    text = flights_text(p) + f" {route_mark(p, route)}" + hub_date_note(p)
-    return text + (f" {yen(p['total_jpy'])}" if with_price else "")
+def _neighbor_row(rank_no: int, e: dict, base: float | None, route) -> dict:
+    """④の表の表示データ。混合候補は方向ごとに詳細とカレンダーを使い分ける。"""
+    days = {"out": e["depart"], "back": e["ret"]}
+    legs = {direction: f"{day[5:]} · 편명·시각 미확인" for direction, day in days.items() if day}
+    estimated = e["kind"] == vw.CALENDAR
+    if estimated:
+        status = "≈ 추정"
+        kind = "왕복 내역" if e["ret"] else "편도"
+        if e["two_tickets"]:
+            kind = f"편도+편도 {vw.tickets_mark(e['tickets'])}"
+        for part in e["parts"]:
+            direction = part["direction"]
+            if part["kind"] == vw.CALENDAR:
+                legs[direction] = _neighbor_calendar_leg(part)
+            else:
+                fare = part["fare"]
+                legs[direction] = _neighbor_leg(fare, _legs(fare, route)[direction], part["date"], part["total"])
+    else:
+        cand = e["cand"]
+        conf = min((p["confidence"] for p in cand.parts), key=lambda x: CONFIDENCE_ORDER.get(x, -1))
+        status = f"● 확정 · {CONF_LABEL.get(conf, conf)}"
+        kind = kind_label(cand)
+        for fare in cand.parts:
+            price = fare["total_jpy"] if len(cand.parts) > 1 else None
+            for direction, leg in _legs(fare, route).items():
+                legs[direction] = _neighbor_leg(fare, leg, days[direction], price)
+
+    diff = "입력 날짜" if e["input"] else "—"
+    if base is not None:
+        delta = e["total"] - base
+        diff = f"{'+' if delta > 0 else '−'}{yen(abs(delta))}" if delta else yen(0)
+        if e["input"]:
+            diff = f"입력 날짜 · {diff}" if delta else "입력 날짜 · 기준"
+    total = ("≈" if estimated else "") + yen(e["total"]) + per_person(e["total"], route.adults)
+    directions = [legs["out"]]
+    if route.trip == "round":
+        directions.append(legs["back"])
+        kind = f"{vw._nights(e['depart'], e['ret'])}박 · {kind}"
+    return {"cells": [str(rank_no), status, *directions, total, diff, kind],
+            "links": _neighbor_links(e), "estimated": estimated}
 
 
-def _md_part(text: str, p: dict) -> str:
-    """④の 1 部分の Markdown リンク。直接乗り継ぎの合成片道は航空券ごとのリンクを後ろに並べる。"""
-    if p.get("hub_parts"):
-        return f"{text} (" + " + ".join(f"[{t['site']}]({vw.link_of(t)})" for t in p["hub_parts"]) + ")"
-    return f"[{text}]({vw.link_of(p)})"
-
-
-def neighbor_text(e: dict, base: float | None, route, md: bool = True) -> str:
-    """④の 1 行(● 確定 / ≈ 推定)。md なら各部分を予約・出典リンクにする(HTML は別にボタンを付ける)。"""
-    tail = " (입력 날짜)" if e["input"] else _diff(e["total"], base)
-    if e["kind"] == vw.DETAIL:
-        c = e["cand"]
-        conf = min((p["confidence"] for p in c.parts), key=lambda x: CONFIDENCE_ORDER.get(x, -1))
-        parts = " + ".join(
-            _md_part(_confirmed_part(p, route, len(c.parts) > 1), p) if md
-            else _confirmed_part(p, route, len(c.parts) > 1) for p in c.parts)
-        return (f"● 확정 {_md_dates(e['depart'], e['ret'])} {yen(e['total'])}{per_person(e['total'], route.adults)} — "
-                f"{kind_label(c)} {parts} · {CONF_LABEL.get(conf, conf)}{tail}")
-    parts = " + ".join((_md_part(_est_part(p), p["fare"]) if p["kind"] == vw.DETAIL and p["fare"].get("hub_parts")
-                        else f"[{_est_part(p)}]({p['link']})") if md else _est_part(p) for p in e["parts"])
-    mark = f" {vw.tickets_mark(e['tickets'])}" if e["two_tickets"] else ""
-    return (f"≈ 추정 {_md_dates(e['depart'], e['ret'])} ≈{yen(e['total'])}{per_person(e['total'], route.adults)} — "
-            f"{parts}{mark}{tail}")
-
-
-def neighbor_links(e: dict) -> list[tuple[str, str]]:
-    """HTML 用の各部分のリンク(ラベル, URL)。"""
+def _neighbor_links(e: dict) -> list[tuple[str, str]]:
+    """④の予約・出典リンク(ラベル, URL)。直接乗り継ぎは航空券ごと。"""
     if e["kind"] == vw.DETAIL:
         return [(f"{t['site']} 예약", vw.link_of(t)) for t in cand_tickets(e["cand"])]
     out = []
@@ -599,16 +616,32 @@ def _md_direction(d: dict, direction: str, route, n: int) -> list[str]:
     return L
 
 
-def _md_neighbor(views: dict, route, n: int) -> list[str]:
-    """④周辺日程を含む最安組み合わせ(● 確定 / ≈ 推定)。"""
-    L = [f"## {neighbor_title(route, n)}", "", neighbor_range(views, route), ""]
+def _neighbor_table(views: dict, route, n: int) -> dict:
+    """④の列と行を Markdown / HTML で共有する。"""
+    headers = ["순위", "상태", "출국편(현지)"]
+    if route.trip == "round":
+        headers.append("귀국편(현지)")
+    headers.extend(["총액", "입력 날짜 1위 대비", "구성", "링크"])
     base = views["top"][0].total if views["top"] else None
-    if views["neighbor"]:
-        L.extend(f"{i + 1}. {neighbor_text(e, base, route)}" for i, e in enumerate(views["neighbor"]))
+    return {"title": neighbor_title(route, n), "range": neighbor_range(views, route),
+            "empty": NEIGHBOR_EMPTY, "note": neighbor_note(route), "headers": headers,
+            "rows": [_neighbor_row(i, e, base, route) for i, e in enumerate(views["neighbor"], start=1)]}
+
+
+def _md_neighbor(table: dict) -> list[str]:
+    """④周辺日程を含む最安組み合わせ表(● 確定 / ≈ 推定)。"""
+    L = [f"## {table['title']}", "", table["range"], ""]
+    if table["rows"]:
+        L.append("| " + " | ".join(table["headers"]) + " |")
+        L.append("|" + "|".join(["---"] * len(table["headers"])) + "|")
+        for row in table["rows"]:
+            links = " + ".join(f"[{label}]({url})" for label, url in row["links"])
+            cells = [c.replace("|", r"\|") for c in [*row["cells"], links]]
+            L.append("| " + " | ".join(cells) + " |")
     else:
-        L.append(NEIGHBOR_EMPTY)
+        L.append(table["empty"])
     L.append("")
-    L.append(neighbor_note(route))
+    L.append(table["note"])
     L.append("")
     return L
 
@@ -724,9 +757,8 @@ def _html_card(i: int, c, route) -> dict:
             "links": [(t["site"], vw.link_of(t)) for t in cand_tickets(c)]}
 
 
-def _html_data(title, conditions, route, views, top_n, direction_n, pruned_rows, failures, rejected, no_total,
+def _html_data(title, conditions, route, views, neighbor, top_n, direction_n, pruned_rows, failures, rejected, no_total,
                headline, active, n_fail, hub_lines: list[str] | None = None) -> dict:
-    base = views["top"][0].total if views["top"] else None
     directions = []
     for name in ("out", "back"):
         d = views[name]
@@ -742,10 +774,7 @@ def _html_data(title, conditions, route, views, top_n, direction_n, pruned_rows,
                   "desc": combo_desc(route), "empty": COMBO_EMPTY,
                   "cards": [_html_card(i, c, route) for i, c in enumerate(views["top"])]},
         "directions": directions, "no_one_way": NO_ONE_WAY, "direction_note": direction_note(route),
-        "neighbor": {"title": neighbor_title(route, top_n), "range": neighbor_range(views, route),
-                     "empty": NEIGHBOR_EMPTY, "note": neighbor_note(route),
-                     "rows": [{"text": neighbor_text(e, base, route, md=False), "links": neighbor_links(e)}
-                              for e in views["neighbor"]]},
+        "neighbor": neighbor,
         "by_date": {"title": by_date_title(route, direction_n), "empty": BY_DATE_EMPTY,
                     "blocks": [{"summary": by_date_heading(b), "open": b["input"],
                                 "rows": [direction_cells(row, route) for row in b["rows"]]} for b in views["by_date"]]},
@@ -810,6 +839,7 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     prev = previous_best(log_root or log_dir.parent, log_dir, route)
     direction_n = direction_top_n(rep)
     views = vw.build(passing, current, calendar or [], route, log_dir, rep["top_n"], direction_n, cands)
+    neighbor = _neighbor_table(views, route, rep["top_n"])
     L.append("시간 조건: " + (", ".join(active) if active else "없음(모든 시간)")
              + (f" — 조건 밖 {n_fail}건 제외" if n_fail else ""))
     L.append("")
@@ -829,7 +859,7 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     for name in ("out", "back"):
         if views[name] is not None:  # 片道旅程は③なし
             L.extend(_md_direction(views[name], name, route, direction_n))
-    L.extend(_md_neighbor(views, route, rep["top_n"]))
+    L.extend(_md_neighbor(neighbor))
     L.extend(_md_by_date(views, route, direction_n))
 
     if unknown:
@@ -961,6 +991,6 @@ def build_from_log(conn: sqlite3.Connection, cfg: Config, route, log_dir: Path, 
     for kind, ref, reason in rejected:
         L.append(f"- 저장 거절({kind}): {ref} — {reason}")
     L.append("")
-    html = html_report.render(_html_data(title, conditions, route, views, rep["top_n"], direction_n, pruned_rows,
+    html = html_report.render(_html_data(title, conditions, route, views, neighbor, rep["top_n"], direction_n, pruned_rows,
                                          failures, rejected, no_total, headline, active, n_fail, hub_lines))
     return "\n".join(L), (top[0].total if top else None), html

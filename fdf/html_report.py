@@ -97,12 +97,22 @@ def _direction(d: dict, empty: str, note: str) -> str:
 
 
 def _neighbor(nb: dict) -> str:
-    """④周辺日程を含む最安組み合わせ(● 確定 / ≈ 推定)。"""
+    """④周辺日程を含む最安組み合わせ表(● 確定 / ≈ 推定)。"""
     out = [f'<h2>{escape(nb["title"])}</h2>', f'<p class="muted">{escape(nb["range"])}</p>']
     if nb["rows"]:
-        items = "".join(f'<li>{escape(e["text"])} '
-                        + " ".join(_link(lab, u, "small") for lab, u in e["links"]) + "</li>" for e in nb["rows"])
-        out.append(f'<ol class="list">{items}</ol>')
+        columns = nb["headers"]
+        head = "".join(f'<th scope="col">{escape(label)}</th>' for label in columns)
+        rows = []
+        for row in nb["rows"]:
+            cls = ' class="cal"' if row["estimated"] else ""
+            cells = []
+            for column, value in zip(columns[:-1], row["cells"]):
+                wrap = ' class="wrap"' if column.endswith("(현지)") or column == "구성" else ""
+                cells.append(f'<td{wrap}>{escape(value)}</td>')
+            links = " + ".join(_link(label, url, "small") for label, url in row["links"])
+            rows.append(f'<tr{cls}>{"".join(cells)}<td class="wrap">{links}</td></tr>')
+        out.append(f'<div class="scroll"><table><thead><tr>{head}</tr></thead>'
+                   f'<tbody>{"".join(rows)}</tbody></table></div>')
     else:
         out.append(f'<div class="empty">{escape(nb["empty"])}</div>')
     out.append(f'<p class="muted small">{escape(nb["note"])}</p>')
